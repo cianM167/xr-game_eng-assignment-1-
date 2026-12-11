@@ -74,6 +74,20 @@ func pinch_point() -> Vector3:
 	return to_global((joints[THUMB_TIP] + joints[INDEX_TIP]) * 0.5)
 
 
+## Index finger stretched out and the middle finger clearly more curled.
+func pointing() -> bool:
+	return tracked and _straightness(XRHandTracker.HAND_JOINT_INDEX_FINGER_PHALANX_PROXIMAL) > 0.9 \
+		and _straightness(XRHandTracker.HAND_JOINT_MIDDLE_FINGER_PHALANX_PROXIMAL) < 0.8
+
+
+## Knuckle to tip, as a fraction of the finger's length: 1 = straight.
+func _straightness(knuckle: int) -> float:
+	var length := 0.0
+	for j in range(knuckle, knuckle + 3):       # proximal, intermediate, distal, tip
+		length += joints[j].distance_to(joints[j + 1])
+	return joints[knuckle].distance_to(joints[knuckle + 3]) / maxf(length, 0.001)
+
+
 func _valid(t: XRHandTracker, joint: int) -> bool:
 	return t.get_hand_joint_flags(joint) & XRHandTracker.HAND_JOINT_FLAG_POSITION_VALID != 0
 

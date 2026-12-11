@@ -1,5 +1,6 @@
 [gd_scene load_steps=22 format=3]
 
+[ext_resource type="Script" path="res://scripts/neck_guide.gd" id="20_guide"]
 [ext_resource type="Script" path="res://scripts/highway.gd" id="1_hw"]
 [ext_resource type="Script" path="res://scripts/highway_frame.gd" id="2_fr"]
 [ext_resource type="Script" path="res://scripts/highway_gems.gd" id="3_gm"]
@@ -124,8 +125,14 @@ hw = NodePath("../Highway")
 left = NodePath("../XROrigin3D/LeftHand")
 right = NodePath("../XROrigin3D/RightHand")
 
-[node name="NeckMatcher" type="Node" parent="."]
+[node name="NeckMatcher" type="Node" parent="." node_paths=PackedStringArray("left", "right")]
 script = ExtResource("12_match")
+left = NodePath("../XROrigin3D/LeftHand")
+right = NodePath("../XROrigin3D/RightHand")
+
+[node name="NeckGuide" type="Node3D" parent="." node_paths=PackedStringArray("matcher")]
+script = ExtResource("20_guide")
+matcher = NodePath("../NeckMatcher")
 
 [node name="NeckFollower" type="Node" parent="." node_paths=PackedStringArray("hw", "placer", "matcher", "fretting", "strumming")]
 script = ExtResource("13_follow")

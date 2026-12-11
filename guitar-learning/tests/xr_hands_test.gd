@@ -138,6 +138,35 @@ func _initialize() -> void:
 	var matched_at := hw.global_transform
 	check("swapped ends rejected", placer.match_neck(twelfth, nut, HEAD) != ""
 		and hw.global_transform.is_equal_approx(matched_at))
+
+	# The same again as a headset sees a finger on a real guitar: shaky, with dropouts and outliers.
+	await _poke(panel.match_neck)
+	await _shaky(nut)
+	check("shaky nut captured", matcher.step == NeckMatcher.Step.TWELFTH
+		and matcher.nut.distance_to(nut) < 0.004)
+	await _shaky(twelfth)
+	check("shaky 12th fret captured", matcher.step == NeckMatcher.Step.IDLE
+		and absf(hw.scale_length - 0.6287) < 0.012)
+	# A moving finger isn't a hold; nor is the other hand just resting on the neck.
+	await _poke(panel.match_neck)
+	var from := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - from < 2000:
+		_hand(r, nut + along * 0.1 * (Time.get_ticks_msec() - from) / 1000.0, 0.08)
+		await process_frame
+	check("sliding finger not captured", matcher.step == NeckMatcher.Step.NUT)
+	r.has_tracking_data = false
+	_hand(l, nut, 0.08)
+	await create_timer(1.8).timeout
+	check("resting hand not captured", matcher.step == NeckMatcher.Step.NUT)
+	_curl_middle(l)
+	await create_timer(1.3).timeout
+	check("other hand may point", matcher.step == NeckMatcher.Step.TWELFTH)
+	check("guide shown", main.get_node("NeckGuide").visible)
+	matcher.cancel()
+	await _frames(2)
+	check("guide hidden", not main.get_node("NeckGuide").visible)
+	r.has_tracking_data = true
+	placer.match_neck(nut, twelfth, HEAD)
 	hw.set_layout(1.0, 0.05, false)
 	placer.restore(HEAD)
 	check("match saved and restored", placer.matched and absf(hw.scale_length - 0.6287) < 0.001
@@ -243,6 +272,27 @@ func _fret_fingers(hw: Highway, frets: Array, really_seen: bool) -> void:
 func _hold(p: Vector3) -> void:
 	_hand(r, p, 0.08)
 	await create_timer(1.3).timeout
+
+
+## 4 mm of jitter, one frame in four lost, one in ten 5 cm off.
+func _shaky(p: Vector3) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	var from := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - from < 2200:
+		var noise := Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * 0.004
+		if rng.randf() < 0.1:
+			noise += Vector3(0, 0.05, 0)
+		_hand(r, p + noise, 0.08)
+		r.has_tracking_data = rng.randf() > 0.25
+		await process_frame
+	r.has_tracking_data = true
+
+
+func _curl_middle(t: XRHandTracker) -> void:
+	var tip := XRHandTracker.HAND_JOINT_MIDDLE_FINGER_TIP
+	var knuckle := t.get_hand_joint_transform(tip - 3)
+	t.set_hand_joint_transform(tip, knuckle.translated(Vector3(0, -0.01, 0)))
 
 
 func _poke(b: PokeButton, gap := 0.08) -> void:
