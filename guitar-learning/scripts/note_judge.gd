@@ -1,0 +1,255 @@
+class_name NoteJudge
+extends Node
+## Listens to the guitar (owns the Rust AudioInput) and marks notes HIT / MISS in hw.results.
+##
+## To hit a note or chord, around the right time:
+## - the right thing has to be sounding: pitch for single notes, chord_match for chords;
+## - and it has to have been struck: a pluck, or at least the pitch changing. Otherwise letting
+##   a note ring would score the next one too. Hammer-ons and pull-offs don't need a pluck.
+
+signal judged(index: int, hit: bool)    # per note (a chord emits one per string)
+
+@export var early := 0.15               # s before the note it can be hit
+@export var late := 0.15                # s after the note it becomes a miss
+@export var chord_late := 0.28          # chords take longer to recognise (170 ms window)
+@export var cents_tolerance := 50.0
+@export var octave_tolerant := true     # accept right note, wrong octave (pitch detectors often jump octaves)
+@export var autoplay := false           # pretend every note is played on time (test visuals without a guitar)
+
+const CHORD_PASS := 0.8                 # chord_match needed; checked against real chord shapes in analysis.rs
+const CHORD_WAIT := 0.06                # s after the strum before checking: until then it's mostly the old sound
+const SINGLE_PASS := 0.93               # same, for a single note the pitch detector can't make out
+const TIMING_SAMPLES := 24
+const NEVER := -1.0e9
+
+@onready var hw: Highway = get_parent()
+
+var input = null                        # AudioInput (Rust); untyped so this parses without the extension
+var input_latency := 0.04               # s from pluck to us hearing about it
+var hits := 0                           # counted per note or chord, not per string
+var misses := 0
+var streak := 0
+var best_streak := 0
+
+var _first := 0                         # first group not yet judged
+var _onsets := 0
+var _struck := NEVER                    # song time of the last pluck or pitch change
+var _used := NEVER                      # ...and of the one that scored the last hit
+var _plucked := false                   # _struck was a real pluck, so its timing is exact
+var _last_pitch := -1
+var _offsets: Array[float] = []         # recent timing errors, real seconds, + = late
+
+
+func _ready() -> void:
+	# Lower priority runs first: judge before Gems/Flash read results this frame.
+	process_priority = -1
+	input_latency = Settings.read("input_latency", input_latency)
+	hw.restarted.connect(_reset)
+	hw.jumped.connect(_on_jumped)
+	hw.chart_changed.connect(_on_chart_changed)
+	if not ClassDB.class_exists("AudioInput"):
+		push_warning("AudioInput extension not loaded: run rust/build.sh")
+		return
+	input = ClassDB.instantiate("AudioInput")
+	add_child(input)
+	# The saved device may be unplugged: fall back to the system default.
+	var saved: String = Settings.read("input_device", "")
+	if not ((saved != "" and input.start(saved)) or input.start("")):
+		input.queue_free()
+		input = null
+
+
+## Try the next input device (wraps round to the system default).
+func next_device() -> void:
+	if input == null:
+		return
+	var names: PackedStringArray = [""]
+	names.append_array(input.list_devices())
+	var at := names.find(Settings.read("input_device", ""))
+	for i in names.size():
+		var device := names[(at + 1 + i) % names.size()]
+		if input.start(device):
+			Settings.write("input_device", device)
+			_onsets = 0
+			return
+
+
+func set_latency(seconds: float) -> void:
+	input_latency = clampf(seconds, 0.0, 0.5)
+	_offsets.clear()
+	Settings.write("input_latency", input_latency)
+
+
+## Median timing error in seconds (+ = you're late), or NAN until there are enough plucks.
+func timing_error() -> float:
+	if _offsets.size() < 8:
+		return NAN
+	var sorted := _offsets.duplicate()
+	sorted.sort()
+	return sorted[sorted.size() / 2]
+
+
+## Assume you were on time and the difference is latency.
+func auto_latency() -> void:
+	var e := timing_error()
+	if not is_nan(e):
+		set_latency(input_latency + e)
+
+
+## Detected pitch as fractional MIDI (relative to the song's tuning), or -1 when nothing confident.
+func detected_midi() -> float:
+	if input == null:
+		return -1.0
+	return _to_midi(input.pitch_hz())
+
+
+## Same, accurate to about a cent but slower to settle: for the tuner.
+func precise_midi() -> float:
+	return _to_midi(input.precise_hz()) if input else -1.0
+
+
+func _to_midi(hz: float) -> float:
+	return 69.0 + 12.0 * log(hz / 440.0) / log(2.0) - hw.chart.cents / 100.0 if hz > 0.0 else -1.0
+
+
+## Next thing to play as a chart group, or {} when there's nothing left.
+func next_group() -> Dictionary:
+	for g in range(_first, hw.chart.groups.size()):
+		if hw.results[hw.chart.groups[g].notes[0]] == Highway.PENDING:
+			return hw.chart.groups[g]
+	return {}
+
+
+func accuracy() -> float:
+	var total := hits + misses
+	return 100.0 * hits / total if total > 0 else 0.0
+
+
+## The section with the most misses: {name, accuracy, index}, or {} if nothing was missed.
+func weakest_section() -> Dictionary:
+	var worst := {}
+	for s in hw.chart.sections.size():
+		var total := 0
+		var hit := 0
+		for g in hw.chart.groups:
+			var r := hw.results[g.notes[0]]
+			if g.t >= hw.chart.sections[s].from and g.t < hw.chart.sections[s].to and (r == Highway.HIT or r == Highway.MISS):
+				total += 1
+				hit += int(r == Highway.HIT)
+		if hit < total and (worst.is_empty() or 100.0 * hit / total < worst.accuracy):
+			worst = {"name": hw.chart.sections[s].name, "accuracy": 100.0 * hit / total, "index": s}
+	return worst
+
+
+func _reset() -> void:
+	hits = 0
+	misses = 0
+	streak = 0
+	best_streak = 0
+
+
+func _on_jumped() -> void:
+	_first = 0
+	_struck = NEVER
+	_used = NEVER
+
+
+func _on_chart_changed() -> void:
+	_reset()
+	_offsets.clear()
+	if input:
+		input.low_range = hw.chart.is_bass
+
+
+func _process(_dt: float) -> void:
+	if input:
+		input.update()
+	if not hw.running or hw.paused or (input == null and not autoplay):
+		return
+
+	# Latency and timing windows are real time; the chart runs at `tempo`.
+	var now := hw.song_time() - input_latency * hw.tempo
+	if input:
+		_listen(now)
+
+	var groups := hw.chart.groups
+	while _first < groups.size() and hw.results[groups[_first].notes[0]] != Highway.PENDING:
+		_first += 1
+	for i in range(_first, groups.size()):
+		var g := groups[i]
+		if g.t > now + early * hw.tempo:
+			break                       # sorted: everything after is too far ahead
+		if hw.results[g.notes[0]] != Highway.PENDING:
+			continue
+		if autoplay:
+			if hw.song_time() >= g.t:
+				_judge(g, true)
+			continue
+		if now > g.t + (chord_late if g.midi.size() > 1 else late) * hw.tempo:
+			_judge(g, false)
+			continue
+		if g.midi.size() > 1 and now - _struck < CHORD_WAIT * hw.tempo:
+			continue
+		if _was_struck(g) and _sounds_like(g):
+			if _plucked and not g.legato:
+				_offsets.append((_struck - g.t) / hw.tempo)
+				if _offsets.size() > TIMING_SAMPLES:
+					_offsets.pop_front()
+			_used = _struck
+			_judge(g, true)
+			break                       # one pluck hits one note (or chord)
+
+
+## Work out when the last new sound started, in song time.
+func _listen(now: float) -> void:
+	var n: int = input.onsets()
+	var midi := detected_midi()
+	if n != _onsets:
+		_onsets = n
+		_struck = now - input.onset_age() * hw.tempo
+		_plucked = true
+		_last_pitch = roundi(midi) if midi >= 0.0 else -1
+	elif midi >= 0.0 and roundi(midi) != _last_pitch:
+		# Soft attack with no clear pluck. Right after a pluck it's just the pitch settling.
+		if _last_pitch >= 0 and now - _struck > 0.1 * hw.tempo:
+			_struck = now
+			_plucked = false
+		_last_pitch = roundi(midi)
+
+
+func _was_struck(g: Dictionary) -> bool:
+	if g.legato:
+		return true
+	return _struck > _used and _struck >= g.t - early * hw.tempo and _struck <= g.t + late * hw.tempo
+
+
+func _sounds_like(g: Dictionary) -> bool:
+	if g.muted:
+		return true                     # a percussive "chk" has no pitch: the strike is enough
+	if g.midi.size() > 1:
+		return input.chord_match(g.midi, hw.chart.cents) >= CHORD_PASS
+	var midi := detected_midi()
+	if midi >= 0.0 and _matches(midi, g.midi[0]):
+		return true
+	# Another string still ringing confuses the pitch detector; the spectrum can still tell.
+	return input.chord_match(g.midi, hw.chart.cents) >= SINGLE_PASS
+
+
+func _matches(midi: float, expected: int) -> bool:
+	var d := midi - expected
+	if octave_tolerant:
+		d = fposmod(d + 6.0, 12.0) - 6.0
+	return absf(d) * 100.0 <= cents_tolerance
+
+
+func _judge(g: Dictionary, hit: bool) -> void:
+	if hit:
+		hits += 1
+		streak += 1
+		best_streak = maxi(best_streak, streak)
+	else:
+		misses += 1
+		streak = 0
+	for i in g.notes:
+		hw.results[i] = Highway.HIT if hit else Highway.MISS
+		judged.emit(i, hit)

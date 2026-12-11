@@ -1,0 +1,154 @@
+[gd_scene load_steps=21 format=3]
+
+[ext_resource type="Script" path="res://scripts/highway.gd" id="1_hw"]
+[ext_resource type="Script" path="res://scripts/highway_frame.gd" id="2_fr"]
+[ext_resource type="Script" path="res://scripts/highway_gems.gd" id="3_gm"]
+[ext_resource type="Script" path="res://scripts/highway_beats.gd" id="4_bt"]
+[ext_resource type="Script" path="res://scripts/highway_flash.gd" id="5_fl"]
+[ext_resource type="Script" path="res://scripts/note_judge.gd" id="6_jd"]
+[ext_resource type="Script" path="res://scripts/hud.gd" id="7_hud"]
+[ext_resource type="Script" path="res://scripts/main.gd" id="8_main"]
+[ext_resource type="Script" path="res://scripts/xr_hand.gd" id="9_hand"]
+[ext_resource type="Script" path="res://scripts/highway_placer.gd" id="10_place"]
+[ext_resource type="Script" path="res://scripts/xr_panel.gd" id="11_panel"]
+[ext_resource type="Script" path="res://scripts/neck_matcher.gd" id="12_match"]
+[ext_resource type="Script" path="res://scripts/neck_follower.gd" id="13_follow"]
+[ext_resource type="Script" path="res://scripts/session.gd" id="14_session"]
+[ext_resource type="Script" path="res://scripts/xr_song_panel.gd" id="15_songs"]
+[ext_resource type="Script" path="res://scripts/highway_sustains.gd" id="16_sus"]
+[ext_resource type="Script" path="res://scripts/highway_labels.gd" id="17_lab"]
+[ext_resource type="Script" path="res://scripts/flat_camera.gd" id="18_cam"]
+
+[sub_resource type="Environment" id="Environment_bg"]
+background_mode = 1
+background_color = Color(0.03, 0.03, 0.05, 1)
+
+[sub_resource type="StyleBoxFlat" id="hud_bg"]
+content_margin_left = 10.0
+content_margin_top = 6.0
+content_margin_right = 10.0
+content_margin_bottom = 6.0
+bg_color = Color(0.02, 0.02, 0.04, 0.8)
+
+[node name="Main" type="Node3D"]
+script = ExtResource("8_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_bg")
+
+[node name="Camera3D" type="Camera3D" parent="." node_paths=PackedStringArray("hw")]
+script = ExtResource("18_cam")
+hw = NodePath("../Highway")
+
+[node name="XROrigin3D" type="XROrigin3D" parent="."]
+
+[node name="XRCamera3D" type="XRCamera3D" parent="XROrigin3D"]
+near = 0.02
+far = 100.0
+
+[node name="LeftHand" type="MultiMeshInstance3D" parent="XROrigin3D"]
+script = ExtResource("9_hand")
+
+[node name="RightHand" type="MultiMeshInstance3D" parent="XROrigin3D"]
+script = ExtResource("9_hand")
+tracker_name = &"/user/hand_tracker/right"
+
+[node name="AudioStreamPlayer" type="AudioStreamPlayer" parent="."]
+
+[node name="Highway" type="Node3D" parent="." node_paths=PackedStringArray("player")]
+script = ExtResource("1_hw")
+player = NodePath("../AudioStreamPlayer")
+
+[node name="Judge" type="Node" parent="Highway"]
+script = ExtResource("6_jd")
+
+[node name="Frame" type="MultiMeshInstance3D" parent="Highway"]
+script = ExtResource("2_fr")
+
+[node name="Beats" type="MultiMeshInstance3D" parent="Highway"]
+script = ExtResource("4_bt")
+
+[node name="Sustains" type="MultiMeshInstance3D" parent="Highway"]
+script = ExtResource("16_sus")
+
+[node name="Gems" type="MultiMeshInstance3D" parent="Highway"]
+script = ExtResource("3_gm")
+
+[node name="Flash" type="MultiMeshInstance3D" parent="Highway"]
+script = ExtResource("5_fl")
+
+[node name="Labels" type="Node3D" parent="Highway"]
+script = ExtResource("17_lab")
+
+[node name="SongPanel" type="Node3D" parent="Highway" node_paths=PackedStringArray("session", "matcher", "left", "right")]
+transform = Transform3D(0.906308, 0, -0.422618, 0, 1, 0, 0.422618, 0, 0.906308, 0.67, 0.38, 0.05)
+script = ExtResource("15_songs")
+session = NodePath("../../Session")
+matcher = NodePath("../../NeckMatcher")
+left = NodePath("../../XROrigin3D/LeftHand")
+right = NodePath("../../XROrigin3D/RightHand")
+
+[node name="Panel" type="Node3D" parent="Highway" node_paths=PackedStringArray("session", "placer", "matcher", "follower", "camera", "left", "right")]
+transform = Transform3D(0.906308, 0, 0.422618, 0, 1, 0, -0.422618, 0, 0.906308, -0.13, 0.38, 0.05)
+script = ExtResource("11_panel")
+session = NodePath("../../Session")
+placer = NodePath("../../Placer")
+matcher = NodePath("../../NeckMatcher")
+follower = NodePath("../../NeckFollower")
+camera = NodePath("../../XROrigin3D/XRCamera3D")
+left = NodePath("../../XROrigin3D/LeftHand")
+right = NodePath("../../XROrigin3D/RightHand")
+
+[node name="Readout" type="Label3D" parent="Highway"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.243, 0.5, -0.5)
+pixel_size = 0.0008
+billboard = 1
+
+[node name="Session" type="Node" parent="." node_paths=PackedStringArray("hw", "judge")]
+script = ExtResource("14_session")
+hw = NodePath("../Highway")
+judge = NodePath("../Highway/Judge")
+
+[node name="Placer" type="Node" parent="." node_paths=PackedStringArray("hw", "left", "right")]
+script = ExtResource("10_place")
+hw = NodePath("../Highway")
+left = NodePath("../XROrigin3D/LeftHand")
+right = NodePath("../XROrigin3D/RightHand")
+
+[node name="NeckMatcher" type="Node" parent="."]
+script = ExtResource("12_match")
+
+[node name="NeckFollower" type="Node" parent="." node_paths=PackedStringArray("hw", "placer", "matcher", "fretting", "strumming")]
+script = ExtResource("13_follow")
+hw = NodePath("../Highway")
+placer = NodePath("../Placer")
+matcher = NodePath("../NeckMatcher")
+fretting = NodePath("../XROrigin3D/LeftHand")
+strumming = NodePath("../XROrigin3D/RightHand")
+
+[node name="HUD" type="CanvasLayer" parent="." node_paths=PackedStringArray("session", "readout", "left", "right", "matcher", "follower")]
+script = ExtResource("7_hud")
+session = NodePath("../Session")
+readout = NodePath("../Highway/Readout")
+matcher = NodePath("../NeckMatcher")
+follower = NodePath("../NeckFollower")
+left = NodePath("../XROrigin3D/LeftHand")
+right = NodePath("../XROrigin3D/RightHand")
+
+[node name="Label" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 56.0
+offset_bottom = 44.0
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("hud_bg")
+
+[node name="Songs" type="Label" parent="HUD"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -480.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = 44.0
+theme_override_font_sizes/font_size = 16
+theme_override_styles/normal = SubResource("hud_bg")
