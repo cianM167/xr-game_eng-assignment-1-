@@ -18,8 +18,6 @@ var _needs_placing := false
 
 
 func _ready() -> void:
-	hw.layout_changed.connect(_place_readout)
-	_place_readout()
 	session.open()
 	var xr := XRServer.find_interface("OpenXR")
 	if xr and xr.is_initialized():
@@ -79,12 +77,6 @@ func _use_flat_layout() -> void:
 	$Camera3D.current = true
 	_set_xr_nodes(false)
 	$HUD.show_menu()
-
-
-## Keep the floating text centred above the panels whatever size the board is.
-func _place_readout() -> void:
-	var top := (hw.string_count - 1) * hw.string_spacing
-	$Menu/Readout.position = Vector3(hw.width() * 0.5, top + 0.25, -0.5)
 
 
 func _set_xr_nodes(on: bool) -> void:

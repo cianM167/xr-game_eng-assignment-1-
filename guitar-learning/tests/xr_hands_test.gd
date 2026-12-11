@@ -75,17 +75,22 @@ func _initialize() -> void:
 
 	_hand(l, Vector3(0, 1, -0.4), 0.08)
 	await _frames(2)
-	await _poke(panel.move)
+	await _poke(panel.fixed)
 	_hand(r, Vector3(0.6, 1.0, 0.2), 0.08)
 	_hand(l, Vector3(0, 1, -0.4), 0.01)
 	await _frames(2)
 	before = hw.global_transform
+	# The hand goes from straight ahead to 11 degrees right: the board turns with it, grabbed point on the fingers.
+	var grabbed := before.affine_inverse() * lh.pinch_point()
 	_hand(l, Vector3(0.1, 1.1, -0.5), 0.01)
 	await _frames(2)
-	check("one-hand drag", hw.global_transform.is_equal_approx(before.translated(Vector3(0.1, 0.1, -0.1))))
+	check("one-hand drag follows the fingers", (hw.global_transform * grabbed).distance_to(lh.pinch_point()) < 0.001)
+	check("keeps facing you", absf(before.basis.x.signed_angle_to(hw.global_basis.x, Vector3.UP) + atan2(0.095, 0.5)) < 0.02)
 
 	# Second hand joins: no jump. Then spread x2 and turn 90 degrees.
+	hw.global_basis = Basis.IDENTITY
 	before = hw.global_transform
+	var size := Vector2(hw.scale_length, hw.string_spacing)
 	_hand(r, Vector3(0.3, 1.1, -0.5), 0.01)
 	await _frames(2)
 	check("no jump when second hand grabs", hw.global_transform.is_equal_approx(before))
@@ -101,12 +106,43 @@ func _initialize() -> void:
 	l.has_tracking_data = false
 	r.has_tracking_data = false
 	await _frames(2)
-	check("tracking loss releases", not lh.pinching and hw.global_transform.is_equal_approx(now))
+	check("tracking loss releases", not lh.pinching and hw.global_transform.is_equal_approx(now.orthonormalized()))
+	check("scaling became a real size", (Vector2(hw.scale_length, hw.string_spacing) - size * 2.0).length() < 0.02)
+	now = hw.global_transform
 	hw.global_transform = Transform3D.IDENTITY
 	placer.restore(HEAD)
-	check("placement saved and restored", hw.global_transform.is_equal_approx(now))
+	check("placement saved and restored", absf(hw.scale_length - size.x * 2.0) < 0.02 and hw.global_transform.is_equal_approx(now))
 	placer.restore(HEAD.translated(Vector3(10, 0, 0)))
 	check("far-away save ignored", hw.global_position.x > 9.0)
+
+	# Corners: stretch like a window, opposite corner stays.
+	placer.reset(HEAD)
+	placer.resize(0.65, 0.05)
+	l.has_tracking_data = true
+	_hand(l, Vector3(0, 1.5, 0.3), 0.08)
+	await _frames(2)
+	var songs_at := songs.global_transform
+	for c in 4:
+		var grab := hw.to_global(placer.corner_at(c))
+		var opposite := hw.to_global(placer.corner_at(3 - c))
+		var old := Vector2(hw.width(), hw.string_spacing * 5.0)
+		var out := Vector3(0.1 if c & 1 else -0.1, 0.1 if c >> 1 else -0.1, 0)
+		_hand(l, grab + Vector3(0.005, 0, 0), 0.01)
+		await _frames(2)
+		_hand(l, grab + Vector3(0.005, 0, 0) + hw.global_basis * out, 0.01)
+		await _frames(2)
+		check("corner %d stretches" % c, placer.corner == c
+			and (Vector2(hw.width(), hw.string_spacing * 5.0) - old - Vector2(0.1, 0.1)).length() < 0.01)
+		check("corner %d: opposite one stays" % c, hw.to_global(placer.corner_at(3 - c)).distance_to(opposite) < 0.001)
+		_hand(l, Vector3(0, 1.5, 0.3), 0.08)
+		await _frames(2)
+	check("menu doesn't shift when stretching", songs.global_transform.is_equal_approx(songs_at))
+	var centre_at := hw.to_global(Vector3(hw.width() * 0.5, hw.string_spacing * 2.5, 0))
+	for i in 4:
+		placer.next_size()
+	check("size presets keep the centre", placer.size_name() != "custom"
+		and hw.to_global(Vector3(hw.width() * 0.5, hw.string_spacing * 2.5, 0)).distance_to(centre_at) < 0.001)
+	var chosen := Vector2(hw.scale_length, hw.string_spacing)
 
 	# Neck matching: a 24.75" (0.6287 m) guitar, headstock raised, neck angled away from the player.
 	placer.moving = false
@@ -186,6 +222,7 @@ func _initialize() -> void:
 	# Fixed place: off the guitar, into Move, stays put, remembered.
 	await _poke(panel.fixed)
 	check("fixed place starts in Move", not placer.matched and placer.moving)
+	check("fixed place keeps its size", Vector2(hw.scale_length, hw.string_spacing).is_equal_approx(chosen))
 	_hand(l, Vector3(0, 1, -0.4), 0.01)
 	await _frames(2)
 	_hand(l, Vector3(0.1, 1.05, -0.4), 0.01)

@@ -3,11 +3,11 @@ extends Node3D
 ## Holds the panels and the readout at a fixed spot in the room, apart from the highway, so they
 ## stay still while the highway follows the guitar. Comes to you if you end up elsewhere.
 
-@export var hw: Highway
 @export var camera: XRCamera3D
 @export var matcher: NeckMatcher
 @export var session: Session
 
+const LAYOUT_WIDTH := 0.486              # gap between the panels: a real neck, however big the board is
 const TOO_FAR := 0.6                    # head this far from where it was when the menu was placed ...
 const TURNED_AWAY := deg_to_rad(100.0)  # ... or looking this far from it ...
 const PATIENCE := 2.0                   # ... for this many seconds
@@ -17,7 +17,7 @@ var _away := 0.0
 
 
 func place(head: Transform3D) -> void:
-	global_transform = HighwayPlacer.in_front_of(head, hw.width())
+	global_transform = HighwayPlacer.in_front_of(head, LAYOUT_WIDTH)
 	_head = head.origin
 	_away = 0.0
 

@@ -19,6 +19,8 @@ var play: PokeButton
 var match_neck: PokeButton
 var move: PokeButton
 var fixed: PokeButton
+var size: PokeButton
+var reset: PokeButton
 var autoplay: PokeButton
 
 var _captions := {}                     # PokeButton -> Callable returning its text
@@ -44,7 +46,7 @@ func _ready() -> void:
 	fixed = _add(1, 1, _toggle_fixed, _fixed_caption)
 	_add(1, 2, _toggle_follow, func(): return "Follow guitar: " + _on(follower.enabled))
 	move = _add(1, 3, func(): placer.moving = not placer.moving, func(): return "Move: ON (pinch)" if placer.moving else "Move: off")
-	_add(1, 4, _reset_position, func(): return "Reset position")
+	reset = _add(1, 4, _reset_position, func(): return "Reset position")
 	_add(1, 5, placer.next_neck_length, func(): return "Neck: %s in" % str(placer.neck_length()))
 	_add(1, 6, _flip_strings, func(): return "Low string: " + ("top" if hw.low_string_on_top else "bottom"))
 	autoplay = _add(1, 7, func(): judge.autoplay = not judge.autoplay, func(): return "Autoplay: " + _on(judge.autoplay))
@@ -52,6 +54,7 @@ func _ready() -> void:
 	_add(2, 1, func(): judge.set_latency(judge.input_latency - 0.005), func(): return "Latency -")
 	_add(2, 2, func(): judge.set_latency(judge.input_latency + 0.005), func(): return "Latency +")
 	_add(2, 3, judge.next_device, func(): return "Next input device")
+	size = _add(1, 8, placer.next_size, func(): return "Size: " + placer.size_name())
 	_add(2, 4, session.refresh, func(): return "Refresh songs")
 	matcher.measured.connect(_on_measured)
 
@@ -59,7 +62,12 @@ func _ready() -> void:
 func _process(_dt: float) -> void:
 	for b: PokeButton in _captions:
 		# While matching, the finger may pass through the panel on its way to the neck.
-		b.enabled = b == match_neck if _matching() else (b == play or not session.is_playing())
+		if _matching():
+			b.enabled = b == match_neck
+		elif placer.moving:             # only what helps, so the board isn't hidden behind buttons
+			b.enabled = b in [move, reset] if placer.matched else b in [fixed, size, reset]
+		else:
+			b.enabled = b == play or (not session.is_playing() and b != (size if placer.matched else move))
 		b.visible = b.enabled
 		if b.visible:
 			b.text = _captions[b].call()

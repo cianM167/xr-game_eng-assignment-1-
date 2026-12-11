@@ -3,6 +3,7 @@ extends Node3D
 
 @export var session: Session
 @export var matcher: NeckMatcher
+@export var placer: HighwayPlacer
 @export var left: XRHand
 @export var right: XRHand
 
@@ -23,17 +24,10 @@ func _ready() -> void:
 	_next = _add(Vector3(0.08, -ROWS * ROW, 0), 0.14, func(): _turn(1))
 	_previous.text = "Previous page"
 	_next.text = "Next page"
-	session.hw.layout_changed.connect(_place)
-	_place()
-
-
-## Keep clear of the board whatever length the neck is.
-func _place() -> void:
-	position.x = session.hw.width() + WIDTH * 0.5 + 0.03
 
 
 func _process(_dt: float) -> void:
-	var on := not session.is_playing() and matcher.step == NeckMatcher.Step.IDLE
+	var on := not session.is_playing() and matcher.step == NeckMatcher.Step.IDLE and not placer.moving
 	for i in ROWS:
 		var entry := _page * ROWS + i
 		var b := buttons[i]

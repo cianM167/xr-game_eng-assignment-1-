@@ -43,8 +43,9 @@ The app is under "Unknown Sources" in the headset's app list. The first time, al
 - **Controller**: strap one controller to the headstock and match by pointing with the other one
   (the dot at its front end is the fingertip, the trigger pinches). The highway is then locked to it.
   Turn off automatic switching between hands and controllers in the headset's settings.
-- **Fixed place**: the highway hangs in the room. Pinch to drag it, both hands to turn and resize,
-  then "Done placing".
+- **Fixed place**: the highway hangs in the room. Pinch anywhere to carry it, pinch a yellow
+  corner to stretch it, pinch with both hands and pull apart to scale and turn it, or poke "Size".
+  Then "Done placing".
 
 ## Tests
 

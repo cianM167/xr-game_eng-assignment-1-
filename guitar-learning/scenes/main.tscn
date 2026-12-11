@@ -1,5 +1,6 @@
 [gd_scene load_steps=22 format=3]
 
+[ext_resource type="Script" path="res://scripts/placement_handles.gd" id="25_handles"]
 [ext_resource type="Script" path="res://scripts/highway_sparks.gd" id="23_sparks"]
 [ext_resource type="Script" path="res://scripts/highway_history.gd" id="24_hist"]
 [ext_resource type="Script" path="res://scripts/guitar_controller.gd" id="22_gc"]
@@ -84,6 +85,10 @@ script = ExtResource("3_gm")
 [node name="Flash" type="MultiMeshInstance3D" parent="Highway"]
 script = ExtResource("5_fl")
 
+[node name="Handles" type="MultiMeshInstance3D" parent="Highway" node_paths=PackedStringArray("placer")]
+script = ExtResource("25_handles")
+placer = NodePath("../../Placer")
+
 [node name="Sparks" type="MultiMeshInstance3D" parent="Highway"]
 script = ExtResource("23_sparks")
 
@@ -93,16 +98,16 @@ script = ExtResource("24_hist")
 [node name="Labels" type="Node3D" parent="Highway"]
 script = ExtResource("17_lab")
 
-[node name="Menu" type="Node3D" parent="." node_paths=PackedStringArray("hw", "camera", "matcher", "session")]
+[node name="Menu" type="Node3D" parent="." node_paths=PackedStringArray("camera", "matcher", "session")]
 script = ExtResource("21_menu")
-hw = NodePath("../Highway")
 camera = NodePath("../XROrigin3D/XRCamera3D")
 matcher = NodePath("../NeckMatcher")
 session = NodePath("../Session")
 
-[node name="SongPanel" type="Node3D" parent="Menu" node_paths=PackedStringArray("session", "matcher", "left", "right")]
+[node name="SongPanel" type="Node3D" parent="Menu" node_paths=PackedStringArray("session", "matcher", "placer", "left", "right")]
 transform = Transform3D(0.906308, 0, -0.422618, 0, 1, 0, 0.422618, 0, 0.906308, 0.67, 0.38, 0.05)
 script = ExtResource("15_songs")
+placer = NodePath("../../Placer")
 session = NodePath("../../Session")
 matcher = NodePath("../../NeckMatcher")
 left = NodePath("../../XROrigin3D/LeftHand")
@@ -139,8 +144,9 @@ coach = NodePath("../FingerCoach")
 hw = NodePath("../Highway")
 judge = NodePath("../Highway/Judge")
 
-[node name="Placer" type="Node" parent="." node_paths=PackedStringArray("hw", "left", "right", "matcher")]
+[node name="Placer" type="Node" parent="." node_paths=PackedStringArray("hw", "left", "right", "matcher", "camera")]
 script = ExtResource("10_place")
+camera = NodePath("../XROrigin3D/XRCamera3D")
 hw = NodePath("../Highway")
 left = NodePath("../XROrigin3D/LeftHand")
 right = NodePath("../XROrigin3D/RightHand")
