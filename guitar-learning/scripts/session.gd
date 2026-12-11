@@ -4,6 +4,7 @@ extends Node
 
 @export var hw: Highway
 @export var judge: NoteJudge
+@export var coach: FingerCoach
 
 var entries: Array[Dictionary] = []     # from SongLibrary.scan()
 var current := 0                        # index of the loaded song
@@ -68,6 +69,9 @@ func _on_completed() -> void:
 		return
 	message = "Finished: %.0f%%, best streak %d" % [judge.accuracy(), judge.best_streak]
 	message += "\n" + judge.review()
+	var fingering := coach.review()
+	if fingering != "":
+		message += "\n" + fingering
 	var weak := judge.weakest_section()
 	if not weak.is_empty() and hw.section < 0 and hw.chart.sections.size() > 1:
 		message += "\nPractise next: %s (%.0f%%)" % [weak.name, weak.accuracy]

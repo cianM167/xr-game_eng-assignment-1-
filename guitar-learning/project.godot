@@ -40,4 +40,6 @@ openxr/extensions/hand_tracking=true
 openxr/extensions/meta/passthrough=true
 openxr/foveation_level=2
 openxr/foveation_dynamic=true
+openxr/foveation_eye_tracked=false
+openxr/extensions/eye_gaze_interaction=false
 shaders/enabled=true

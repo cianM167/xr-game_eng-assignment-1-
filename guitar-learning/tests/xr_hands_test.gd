@@ -143,6 +143,27 @@ func _initialize() -> void:
 	check("match saved and restored", placer.matched and absf(hw.scale_length - 0.6287) < 0.001
 		and hw.low_string_on_top and hw.global_transform.is_equal_approx(matched_at))
 
+	# Fingering: one finger per fret at the 5th position, as the headset would see it.
+	var coach: FingerCoach = main.get_node("FingerCoach")
+	main.get_node("NeckFollower").enabled = false
+	hw.load_chart(Chart.exercise(2))    # frets 5, 7, 5, 8 with the hand at 5
+	judge.autoplay = false
+	_fret_fingers(hw, [5, 6, 7, 8], true)
+	await _frames(2)
+	check("finger per fret", range(4).all(func(f): return coach.finger_on(5 + f) == f))
+	check("no finger at fret 11", coach.finger_on(11) == -1)
+	for i in 5:
+		judge.judged.emit(i, true)
+	check("usual fingering: no comment", coach.seen == 5 and coach.review() == "")
+	_fret_fingers(hw, [3, 4, 5, 6], true)
+	await _frames(2)
+	for i in 3:
+		judge.judged.emit(i, true)
+	check("ring finger habit noticed", coach.review().contains("ring finger 3x where the index"))
+	_fret_fingers(hw, [5, 6, 7, 8], false)
+	await _frames(2)
+	check("guessed fingertips ignored", coach.finger_on(5) == -1)
+
 	for angle: float in [-PI / 2, PI / 2]:      # looking straight down / up
 		var t := HighwayPlacer.in_front_of(Transform3D(Basis(Vector3.RIGHT, angle), HEAD.origin), 0.5)
 		check("placement ok looking %s" % ("down" if angle < 0 else "up"),
@@ -207,6 +228,16 @@ func _hand(t: XRHandTracker, tip: Vector3, gap: float) -> void:
 		t.set_hand_joint_flags(j, XRHandTracker.HAND_JOINT_FLAG_POSITION_VALID)
 	t.set_hand_joint_transform(XRHand.INDEX_TIP, Transform3D(Basis.IDENTITY, tip))
 	t.set_hand_joint_transform(XRHand.THUMB_TIP, Transform3D(Basis.IDENTITY, tip + Vector3(-gap, 0, 0)))
+
+
+## Left hand on the neck with its four fingertips on these frets.
+func _fret_fingers(hw: Highway, frets: Array, really_seen: bool) -> void:
+	_hand(l, hw.to_global(Vector3(hw.fret_centre_x(frets[0]), -HighwayPlacer.NECK_CLEARANCE, 0)), 0.08)
+	for f in 4:
+		var p := hw.to_global(Vector3(hw.fret_centre_x(frets[f]), -HighwayPlacer.NECK_CLEARANCE, 0.01))
+		l.set_hand_joint_transform(FingerCoach.TIPS[f], Transform3D(Basis.IDENTITY, p))
+		l.set_hand_joint_flags(FingerCoach.TIPS[f], XRHandTracker.HAND_JOINT_FLAG_POSITION_VALID
+			| (XRHandTracker.HAND_JOINT_FLAG_POSITION_TRACKED if really_seen else 0))
 
 
 func _hold(p: Vector3) -> void:

@@ -1,4 +1,4 @@
-[gd_scene load_steps=21 format=3]
+[gd_scene load_steps=22 format=3]
 
 [ext_resource type="Script" path="res://scripts/highway.gd" id="1_hw"]
 [ext_resource type="Script" path="res://scripts/highway_frame.gd" id="2_fr"]
@@ -18,6 +18,7 @@
 [ext_resource type="Script" path="res://scripts/highway_sustains.gd" id="16_sus"]
 [ext_resource type="Script" path="res://scripts/highway_labels.gd" id="17_lab"]
 [ext_resource type="Script" path="res://scripts/flat_camera.gd" id="18_cam"]
+[ext_resource type="Script" path="res://scripts/finger_coach.gd" id="19_coach"]
 
 [sub_resource type="Environment" id="Environment_bg"]
 background_mode = 1
@@ -104,8 +105,16 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.243, 0.5, -0.5)
 pixel_size = 0.0008
 billboard = 1
 
-[node name="Session" type="Node" parent="." node_paths=PackedStringArray("hw", "judge")]
+[node name="FingerCoach" type="Node" parent="." node_paths=PackedStringArray("hw", "judge", "placer", "fretting")]
+script = ExtResource("19_coach")
+hw = NodePath("../Highway")
+judge = NodePath("../Highway/Judge")
+placer = NodePath("../Placer")
+fretting = NodePath("../XROrigin3D/LeftHand")
+
+[node name="Session" type="Node" parent="." node_paths=PackedStringArray("hw", "judge", "coach")]
 script = ExtResource("14_session")
+coach = NodePath("../FingerCoach")
 hw = NodePath("../Highway")
 judge = NodePath("../Highway/Judge")
 
