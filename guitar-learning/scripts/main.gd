@@ -28,12 +28,22 @@ func _ready() -> void:
 		var passthrough := _enable_passthrough(xr)
 		print("XR: OpenXR running, passthrough %s" % ("on" if passthrough else "not offered by runtime"))
 		use_xr_layout(passthrough)
+		if not passthrough:
+			# Some runtimes only offer it once the session is up: try once more then.
+			xr.session_begun.connect(_retry_passthrough.bind(xr), CONNECT_ONE_SHOT)
 		# "visible" without "focussed" = the headset's own menu is up, or it was taken off.
 		xr.session_visible.connect(hw.pause)
 		xr.session_stopping.connect(hw.pause)
 	else:
 		print("XR: no OpenXR runtime or headset, using flat-screen mode")
 		_use_flat_layout()
+
+
+func _retry_passthrough(xr: XRInterface) -> void:
+	if _enable_passthrough(xr):
+		print("XR: passthrough on")
+		for h in hands:
+			h.tips_only = true
 
 
 func _process(_dt: float) -> void:

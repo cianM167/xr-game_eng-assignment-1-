@@ -1,17 +1,23 @@
 extends Node3D
 ## Text on the highway: fret number + technique on each gem, chord names, and fret numbers
-## along the bottom of the strike line. Uses a small pool of Label3D that moves with the notes.
+## along the bottom of the strike line, and a short verdict ("late 60 ms") where you just played.
+## Uses a small pool of Label3D that moves with the notes.
 
 const POOL := 24
 const NAMES := 4
+const VERDICT_TIME := 0.7               # s a verdict stays up
+const STREAK_STEP := 10
 const INLAYS := [3, 5, 7, 9, 12, 15, 17, 19, 21, 24]
 
 @onready var hw: Highway = get_parent()
+@onready var judge: NoteJudge = $"../Judge"
 
 var _gems: Array[Label3D] = []
 var _names: Array[Label3D] = []
 var _targets: Array[Label3D] = []        # on the board, for the next note or chord
 var _inlays: Array[Label3D] = []
+var _verdict: Label3D
+var _verdict_until := 0
 var _first := 0                         # first group not yet passed
 
 
@@ -25,6 +31,11 @@ func _ready() -> void:
 	for f: int in INLAYS:
 		_inlays.append(_label(Color(0.6, 0.6, 0.65)))
 		_inlays[-1].text = str(f)
+		_inlays[-1].outline_size = 0    # each outline is another draw call
+	_verdict = _label(Color.WHITE)
+	_verdict.render_priority = 2        # over the gem numbers
+	_verdict.outline_render_priority = 1
+	judge.judged.connect(_on_judged)
 	hw.layout_changed.connect(_layout)
 	hw.jumped.connect(func(): _first = 0)
 	_layout()
@@ -44,6 +55,7 @@ func _layout() -> void:
 		l.pixel_size = hw.string_spacing * 0.6 / 48.0
 	for l in _targets:
 		l.pixel_size = hw.string_spacing * 0.8 / 48.0
+	_verdict.pixel_size = hw.string_spacing * 0.5 / 48.0
 	for l in _names:
 		l.pixel_size = hw.string_spacing * 0.9 / 48.0
 	for i in INLAYS.size():
@@ -51,7 +63,24 @@ func _layout() -> void:
 		_inlays[i].position = Vector3(hw.fret_centre_x(INLAYS[i]), -0.4 * hw.string_spacing - 0.005, 0.005)
 
 
+## Only speaks up when there's something to say: not on time, wrong, or a streak milestone.
+func _on_judged(i: int, hit: bool) -> void:
+	var text := ""
+	if hit and judge.streak > 0 and judge.streak % STREAK_STEP == 0:
+		text = "%d in a row!" % judge.streak
+		_verdict.modulate = Color("8cffb0")
+	elif judge.last_verdict != "good" and judge.last_verdict != "missed":   # the red flash says that
+		text = judge.last_verdict
+		_verdict.modulate = Color("ffe07a") if hit else Color("ff8a7a")
+	if text == "":
+		return
+	_verdict.text = text
+	_verdict.position = Vector3(hw.note_span(hw.notes[i]).x, (hw.string_count + 0.3) * hw.string_spacing, 0.01)
+	_verdict_until = Time.get_ticks_msec() + int(VERDICT_TIME * 1000.0)
+
+
 func _process(_dt: float) -> void:
+	_verdict.visible = Time.get_ticks_msec() < _verdict_until
 	var now := hw.song_time()
 	var groups := hw.chart.groups
 	while _first < groups.size() and groups[_first].t < now:

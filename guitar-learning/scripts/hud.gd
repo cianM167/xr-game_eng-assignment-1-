@@ -127,8 +127,8 @@ func _process(_dt: float) -> void:
 		var prompt := matcher.prompt()
 		if prompt != "":
 			lines.insert(0, prompt + "\n")
-		lines.append("hands: left %s  right %s   neck: %s" % [
-			"ok" if left.tracked else "--", "ok" if right.tracked else "--", follower.status()])
+		lines.append("hands: left %s  right %s   neck: %s   %d fps" % [
+			"ok" if left.tracked else "--", "ok" if right.tracked else "--", follower.status(), Engine.get_frames_per_second()])
 		readout.text = "\n".join(lines)
 
 
