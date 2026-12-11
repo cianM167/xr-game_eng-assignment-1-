@@ -42,7 +42,7 @@ func _ready() -> void:
 		[func(): hw.set_metronome(not hw.metronome), func(): return "Metronome: " + _on(hw.metronome)],
 		[session.next_level, func(): return "Level: " + Chart.LEVELS[session.level]]])
 	_row([[func(): session.tuner = not session.tuner, func(): return "Tuner: " + _on(session.tuner)],
-		[judge.auto_latency, func(): return "Set latency"],
+		[session.calibrator.start, func(): return "Listening..." if session.calibrator.running else "Calibrate timing"],
 		[judge.next_device, func(): return "Next input"]])
 	_row([[func(): OS.shell_open(ProjectSettings.globalize_path(SongLibrary.root)), func(): return "Open songs folder"],
 		[_rescan, func(): return "Refresh songs"]])

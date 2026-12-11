@@ -28,14 +28,46 @@ var error := ""
 
 ## string 0 = lowest. `hand` = lowest fret of the hand position (-1 unknown), `slide` = target fret (-1 none).
 ## `cont` = continuation of an earlier note: draw its sustain, but it isn't struck again.
+## `bend` = points (song time, cents above the fret's pitch), straight lines in between.
 func add_note(t: float, string: int, fret: int, length := 0.0, extra := {}) -> void:
 	var n := {"t": t, "string": string, "fret": fret, "len": length, "slide": -1, "hand": -1,
-		"legato": false, "muted": false, "harmonic": false, "cont": false, "mark": "", "chord": ""}
+		"legato": false, "muted": false, "harmonic": false, "cont": false, "palm": false, "vibrato": false,
+		"bend": PackedVector2Array(), "mark": "", "chord": ""}
 	n.merge(extra, true)
 	n.midi = open_strings[string] + fret
 	if n.harmonic:
 		n.midi = open_strings[string] + HARMONIC_SEMITONES.get(fret, fret)
 	notes.append(n)
+
+
+## Cents a note should be bent up by at time `t`.
+static func bend_at(n: Dictionary, t: float) -> float:
+	var points: PackedVector2Array = n.bend
+	var before := Vector2(n.t, 0.0)
+	for p in points:
+		if t < p.x:
+			return lerpf(before.y, p.y, (t - before.x) / (p.x - before.x)) if t > before.x else before.y
+		before = p
+	return before.y if not points.is_empty() else 0.0
+
+
+static func bend_peak(n: Dictionary) -> float:
+	var most := 0.0
+	for p: Vector2 in n.bend:
+		most = maxf(most, p.y)
+	return most
+
+
+## How players say it: 200 cents (two frets) is a full bend.
+static func bend_name(cents_up: float) -> String:
+	var quarters := roundi(cents_up / 50.0)
+	if quarters <= 0:
+		return ""
+	if quarters == 4:
+		return "full"
+	@warning_ignore("integer_division")
+	var whole := quarters / 4
+	return (str(whole) if whole > 0 else "") + ["", "\u00bc", "\u00bd", "\u00be"][quarters % 4]
 
 
 ## Sort and derive groups, sections and end time. Call after the last add_note().
@@ -51,13 +83,21 @@ func finish() -> void:
 			continue
 		if groups.is_empty() or n.t - groups[-1].t > CHORD_EPS:
 			groups.append({"t": n.t, "notes": PackedInt32Array(), "midi": PackedInt32Array(),
-				"name": "", "legato": true, "muted": true})
+				"name": "", "legato": true, "muted": true, "palm": false, "low": 0.0, "high": 0.0})
 		var g := groups[-1]
 		g.notes.append(i)
 		if not n.muted:
 			g.midi.append(n.midi)
 			g.muted = false
 		g.legato = g.legato and n.legato
+		g.palm = g.palm or n.palm
+		# Where the pitch may be besides the fret's own, in semitones: bends and slides move it.
+		g.high = maxf(g.high, bend_peak(n) / 100.0)
+		if n.slide > 0:
+			g.low = minf(g.low, n.slide - n.fret)
+			g.high = maxf(g.high, n.slide - n.fret)
+		if n.vibrato:
+			g.high = maxf(g.high, 0.5)
 		if n.chord != "":
 			g.name = n.chord
 	if sections.is_empty():
@@ -160,8 +200,16 @@ func _add_event(n: Dictionary, chords: Array, capo: int) -> void:
 		"muted": tech.has("FretHandMute"),
 		"harmonic": tech.has("Harmonic"),
 		"cont": tech.has("Continued"),
+		"palm": tech.has("PalmMute"),
+		"vibrato": tech.has("Vibrato"),
 		"mark": _mark(tech),
 	}
+	var bend := PackedVector2Array()
+	var offsets = n.get("CentsOffsets")
+	if offsets is Array:
+		for o in offsets:
+			bend.append(Vector2(float(o.get("TimeOffset", 0.0)), float(o.get("Cents", 0.0))))
+	extra.bend = bend
 	var t := float(n.get("TimeOffset", 0.0))
 	var length := float(n.get("TimeLength", 0.0))
 	var chord_id := int(n.get("ChordID", -1))
@@ -313,7 +361,7 @@ func click_track() -> AudioStreamWAV:
 
 # --- Built-in exercises ------------------------------------------------------------------------
 
-const EXERCISES := ["Pentatonic walk", "Open chords", "Same note, steady picking", "Slides and held notes"]
+const EXERCISES := ["Pentatonic walk", "Open chords", "Same note, steady picking", "Slides and held notes", "Bends"]
 ## Frets per string, low to high, -1 = not played.
 const CHORD_SHAPES := {
 	"Em": [0, 2, 2, 0, 0, 0], "G": [3, 2, 0, 0, 0, 3], "D": [-1, -1, 0, 2, 3, 2],
@@ -361,6 +409,16 @@ static func exercise(which: int) -> Chart:
 				c.add_note(t + 4.5, 3, 5, 0.4, {"hand": 5, "legato": true, "mark": "P"})
 				c.add_note(t + 5.0, 2, 7, 2.5, {"hand": 5})
 				t += 8.0
+		4:  # half and full bends on the G and B strings, held, and one released again
+			for rep in 2:
+				for b: Array in [[3, 7, 100.0], [3, 7, 200.0], [4, 8, 100.0], [4, 8, 200.0]]:
+					c.add_note(t, b[0], b[1], 0.8, {"hand": 5})         # the plain note first, to compare
+					c.add_note(t + 1.0, b[0], b[1], 1.8, {"hand": 5, "mark": "b",
+						"bend": PackedVector2Array([Vector2(t + 1.4, b[2])])})
+					t += 4.0
+				c.add_note(t, 3, 7, 2.4, {"hand": 5, "mark": "b", "bend": PackedVector2Array([
+					Vector2(t + 0.5, 200.0), Vector2(t + 1.5, 200.0), Vector2(t + 2.0, 0.0)])})
+				t += 4.0
 	var i := -3                         # three beats of count-in
 	while 3.0 + i < t + 2.0:            # 60 BPM, 4/4
 		c.beats.append({"t": 3.0 + i, "measure": posmod(i, 4) == 0})

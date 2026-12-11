@@ -12,3 +12,8 @@ Dependancies:
 * godot-xr-tools: menus, pointers, interaction. Optional, but it saves building song-select UI from scratch.
 * Spatial anchors: let the player pin the note highway (or a virtual fretboard overlay) relative to where they sit or hold the guitar, and keep it there between sessions.
 * gdext: for writing audio analysis most likely in rust with dependencies like cpal
+
+## Documentation
+* [Playing](docs/playing.md): setup, reading the notes, calibration, songs, troubleshooting
+* [How it works](docs/how-it-works.md): note detection, timing, drawing, XR
+* [Development](docs/development.md): building, testing, looking into missed notes

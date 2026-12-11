@@ -1,18 +1,23 @@
 extends SceneTree
 ## Plays an exercise with a synthetic guitar, through the real Rust analysis and the judge.
-##   godot --headless --xr-mode off --path guitar-learning -s res://tests/listening_test.gd -- <exercise 0-3> <how>
+##   godot --headless --xr-mode off --path guitar-learning -s res://tests/listening_test.gd -- <exercise 0-4> <how>
 ## how: right   every note, 20 ms late, at 48 kHz
 ##      held    only strikes every second group, letting it ring: the rest must miss
 ##      wrong   everything a semitone sharp: nothing may score
 ##      mic     right notes through a microphone: 10x quieter, room noise and echo
 ##      micheld like held, through the microphone
 ##      slow    right notes at 60% tempo
+##      late    right notes, 115 ms late: still in time, so they must count
+##      gaps    every third group left out: exactly those must miss, not the ones after them
+##      delay   right notes heard 180 ms late, as with a slow sound system: best_latency() must tell
 ## Takes as long as the exercise (30-45 s).
 
 const RATE := 48000
-const PLAYER_LATE := 0.02
+
+var _player_late := 0.02
 
 var _mic := false
+var _bent := {}                         # time of a bent note -> its samples
 var _voices := {}                       # midi -> one pluck as samples
 var _active: Array[Dictionary] = []     # [{wave, start (sample index), midi}]
 
@@ -21,6 +26,10 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var which := int(args[0])
 	var how := args[1]
+	if how == "late":
+		_player_late = 0.115
+	elif how == "delay":
+		_player_late = 0.18
 	_mic = how.begins_with("mic")
 	Settings.path = "user://test_listen_%d_%s.cfg" % [which, how]
 	var main: Node = load("res://scenes/main.tscn").instantiate()
@@ -30,13 +39,16 @@ func _initialize() -> void:
 	var judge: NoteJudge = main.get_node("Highway/Judge")
 	hw.load_chart(Chart.exercise(which))
 	judge.input.start_manual(RATE)
-	judge.input_latency = 0.0
+	judge.set_latency(0.0)              # saved, so a finished run doesn't set it by itself
 
 	var shift := 1 if how == "wrong" else 0
 	for g in hw.chart.groups:
+		var bend: PackedVector2Array = hw.notes[g.notes[0]].bend
 		for m in g.midi:
-			if not _voices.has(m + shift):
+			if not _voices.has(m + shift) and bend.is_empty():
 				_voices[m + shift] = _pluck(m + shift)
+		if not bend.is_empty():
+			_bent[g.t] = _bend_pluck(hw.notes[g.notes[0]])
 	hw.set_tempo(0.6 if how == "slow" else 1.0)
 	hw.start()
 
@@ -49,10 +61,10 @@ func _initialize() -> void:
 		var target := int((hw.song_time() - begin) / hw.tempo * RATE)
 		while next < hw.chart.groups.size():
 			var g: Dictionary = hw.chart.groups[next]
-			var at := int(((g.t - begin) / hw.tempo + PLAYER_LATE) * RATE)
+			var at := int(((g.t - begin) / hw.tempo + _player_late) * RATE)
 			if at > target:
 				break
-			if not how.ends_with("held") or next % 2 == 0:
+			if not (how.ends_with("held") and next % 2 == 1) and not (how == "gaps" and next % 3 == 1):
 				_strike(g, at, shift)
 			next += 1
 		if target > sent:
@@ -63,8 +75,15 @@ func _initialize() -> void:
 	var late := judge.timing_error() * 1000.0
 	var ok := false
 	match how:
-		"right", "slow", "mic":
-			ok = judge.hits >= n * 0.97 and absf(late - PLAYER_LATE * 1000.0) < 15.0
+		"right", "slow", "mic", "late":
+			ok = judge.hits >= n * 0.97 and absf(late - _player_late * 1000.0) < 15.0
+		"gaps":
+			ok = absi(judge.hits - (n - ceili((n - 1) / 3.0))) <= 1
+			for i in n:
+				ok = ok and (hw.results[hw.chart.groups[i].notes[0]] == Highway.HIT) == (i % 3 != 1)
+		"delay":
+			ok = absf(judge.best_latency() - _player_late) < 0.015
+			print("   best latency %s" % judge.best_latency())
 		"held", "micheld":
 			ok = absi(judge.hits - ceili(n / 2.0)) <= 1
 		"wrong":
@@ -83,7 +102,7 @@ func _strike(g: Dictionary, at: int, shift: int) -> void:
 	for i in strings:
 		var midi: int = g.midi[i] + shift
 		_active = _active.filter(func(v): return v.midi != midi)
-		_active.append({"wave": _voices[midi], "start": at + i * int(0.006 * RATE), "midi": midi})
+		_active.append({"wave": _bent.get(g.t, _voices.get(midi)), "start": at + i * int(0.006 * RATE), "midi": midi})
 
 
 func _mix(from: int, to: int) -> PackedFloat32Array:
@@ -96,6 +115,18 @@ func _mix(from: int, to: int) -> PackedFloat32Array:
 		var wave: PackedFloat32Array = v.wave
 		for i in range(maxi(from, v.start), mini(to, v.start + wave.size())):
 			out[i - from] += wave[i - v.start]
+	return out
+
+
+## A string being bent as the chart says: the same harmonics with a moving frequency.
+func _bend_pluck(n: Dictionary) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(RATE * 2)
+	var turns := 0.0
+	for i in out.size():
+		turns += 440.0 * pow(2.0, (n.midi - 69 + Chart.bend_at(n, n.t + float(i) / RATE) / 100.0) / 12.0) / RATE
+		for h in range(1, 6):
+			out[i] += 0.1 / h * exp(-(1.5 + 0.8 * h) * i / RATE) * sin(TAU * h * turns)
 	return out
 
 

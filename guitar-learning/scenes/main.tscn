@@ -1,5 +1,7 @@
 [gd_scene load_steps=22 format=3]
 
+[ext_resource type="Script" path="res://scripts/calibrator.gd" id="26_cal"]
+[ext_resource type="Script" path="res://scripts/highway_bends.gd" id="27_bends"]
 [ext_resource type="Script" path="res://scripts/placement_handles.gd" id="25_handles"]
 [ext_resource type="Script" path="res://scripts/highway_sparks.gd" id="23_sparks"]
 [ext_resource type="Script" path="res://scripts/highway_history.gd" id="24_hist"]
@@ -89,6 +91,9 @@ script = ExtResource("5_fl")
 script = ExtResource("25_handles")
 placer = NodePath("../../Placer")
 
+[node name="Bends" type="MultiMeshInstance3D" parent="Highway"]
+script = ExtResource("27_bends")
+
 [node name="Sparks" type="MultiMeshInstance3D" parent="Highway"]
 script = ExtResource("23_sparks")
 
@@ -138,9 +143,15 @@ judge = NodePath("../Highway/Judge")
 placer = NodePath("../Placer")
 fretting = NodePath("../XROrigin3D/LeftHand")
 
-[node name="Session" type="Node" parent="." node_paths=PackedStringArray("hw", "judge", "coach")]
+[node name="Session" type="Node" parent="." node_paths=PackedStringArray("hw", "judge", "coach", "calibrator")]
 script = ExtResource("14_session")
 coach = NodePath("../FingerCoach")
+calibrator = NodePath("../Calibrator")
+hw = NodePath("../Highway")
+judge = NodePath("../Highway/Judge")
+
+[node name="Calibrator" type="Node" parent="." node_paths=PackedStringArray("hw", "judge")]
+script = ExtResource("26_cal")
 hw = NodePath("../Highway")
 judge = NodePath("../Highway/Judge")
 

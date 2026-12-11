@@ -98,7 +98,7 @@ func _process(_dt: float) -> void:
 			_targets[k].visible = false
 			continue
 		var n := hw.notes[groups[target].notes[k]]
-		_show(_targets[k], "%d%s" % [n.fret, n.mark], Vector3(hw.note_span(n).x, hw.string_y(n.string), 0.005))
+		_show(_targets[k], _gem_text(n), Vector3(hw.note_span(n).x, hw.string_y(n.string), 0.005))
 	for i in range(_first, groups.size()):
 		var group := groups[i]
 		if group.t > now + hw.look_ahead or group.notes[-1] - groups[_first].notes[0] >= POOL:
@@ -109,10 +109,15 @@ func _process(_dt: float) -> void:
 		for j in group.notes:
 			var n := hw.notes[j]
 			# On the near face of the gem.
-			_show(_gems[j % POOL], "%d%s" % [n.fret, n.mark], Vector3(hw.note_span(n).x, hw.string_y(n.string), z + 0.023))
+			_show(_gems[j % POOL], _gem_text(n), Vector3(hw.note_span(n).x, hw.string_y(n.string), z + 0.023))
 		if group.name != "" and i - _first < NAMES:
 			var top := (hw.string_count - 0.2) * hw.string_spacing
 			_show(_names[i % NAMES], group.name, Vector3(hw.note_span(hw.notes[group.notes[0]]).x, top, z))
+
+
+## Fret and technique. Bends are marked by HighwayBends.
+func _gem_text(n: Dictionary) -> String:
+	return "%d%s" % [n.fret, n.mark if n.bend.is_empty() else ""]
 
 
 func _show(l: Label3D, text: String, at: Vector3) -> void:

@@ -50,6 +50,7 @@ func _ready() -> void:
 	_add(1, 5, placer.next_neck_length, func(): return "Neck: %s in" % str(placer.neck_length()))
 	_add(1, 6, _flip_strings, func(): return "Low string: " + ("top" if hw.low_string_on_top else "bottom"))
 	autoplay = _add(1, 7, func(): judge.autoplay = not judge.autoplay, func(): return "Autoplay: " + _on(judge.autoplay))
+	_add(2, 5, session.calibrator.start, func(): return "Listening..." if session.calibrator.running else "Calibrate timing")
 	_add(2, 0, judge.auto_latency, func(): return "Latency from playing")
 	_add(2, 1, func(): judge.set_latency(judge.input_latency - 0.005), func(): return "Latency -")
 	_add(2, 2, func(): judge.set_latency(judge.input_latency + 0.005), func(): return "Latency +")
@@ -60,6 +61,7 @@ func _ready() -> void:
 
 
 func _process(_dt: float) -> void:
+	menu.get_node("Readout").visible = not placer.moving    # the placing instructions go there
 	for b: PokeButton in _captions:
 		# While matching, the finger may pass through the panel on its way to the neck.
 		if _matching():

@@ -160,6 +160,8 @@ func _stopped_text(lines: PackedStringArray) -> void:
 		"on" if hw.loop else "off", "   AUTOPLAY" if judge.autoplay else ""])
 	if hw.paused:
 		lines.append("PAUSED   %.0f%%   hits %d   misses %d" % [judge.accuracy(), judge.hits, judge.misses])
+	if session.calibrator.result != "":
+		lines.append("\n" + session.calibrator.result)
 	if session.message != "":
 		lines.append("\n" + session.message)
 	lines.append("")

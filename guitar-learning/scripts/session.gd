@@ -5,6 +5,7 @@ extends Node
 @export var hw: Highway
 @export var judge: NoteJudge
 @export var coach: FingerCoach
+@export var calibrator: Calibrator
 
 var entries: Array[Dictionary] = []     # from SongLibrary.scan()
 var current := 0                        # index of the loaded song
@@ -84,6 +85,14 @@ func _on_completed() -> void:
 	var fingering := coach.review()
 	if fingering != "":
 		message += "\n" + fingering
+	judge.save_log()
+	var fit := judge.best_latency()
+	if not judge.autoplay and not is_nan(fit) and absf(fit - judge.input_latency) > 0.025:
+		if Settings.read("input_latency", -1.0) < 0.0:
+			judge.set_latency(fit)      # never calibrated: anything measured beats the default
+			message += "\nTiming set to %d ms from how you played" % roundi(fit * 1000.0)
+		else:
+			message += "\nYour timing fits %d ms better: try \"Calibrate timing\"" % roundi(fit * 1000.0)
 	var weak := judge.weakest_section()
 	if not weak.is_empty() and hw.section < 0 and hw.chart.sections.size() > 1:
 		message += "\nPractise next: %s (%.0f%%)" % [weak.name, weak.accuracy]

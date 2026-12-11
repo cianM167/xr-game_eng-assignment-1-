@@ -12,11 +12,14 @@ signal judged(index: int, hit: bool)    # per note (a chord emits one per string
 @export var early := 0.15               # s before the note it can be hit
 @export var late := 0.15                # s after the note it becomes a miss
 @export var chord_late := 0.28          # chords take longer to recognise (170 ms window)
-@export var cents_tolerance := 50.0
+@export var cents_tolerance := 60.0
 @export var octave_tolerant := true     # accept right note, wrong octave (pitch detectors often jump octaves)
 @export var autoplay := false           # pretend every note is played on time (test visuals without a guitar)
 
 const CHORD_PASS := 0.8                 # chord_match needed; checked against real chord shapes in analysis.rs
+const PALM_EASIER := 0.12                # palm mutes are short and dull: ask this much less of chord_match
+const SETTLE := 0.13                    # s after a pluck by which its pitch is known, at the latest
+const CHORD_SETTLE := 0.24
 const CHORD_WAIT := 0.06                # s after the strum before checking: until then it's mostly the old sound
 const SINGLE_PASS := 0.93               # same, for a single note the pitch detector can't make out
 const ON_TIME := 0.05                   # s off the beat that still counts as "on time"
@@ -51,6 +54,9 @@ var _plucked := false                   # _struck was a real pluck, so its timin
 var _last_pitch := -1
 var _heard := -1                        # pitch that followed the last pluck, -1 = none yet
 var _offsets: Array[float] = []         # recent timing errors, real seconds, + = late
+var _plucks := PackedFloat64Array()     # every pluck of this attempt, song time, latency NOT taken off
+var _score := 0.0                       # best chord_match for the group being looked at, for the log
+var _log := PackedStringArray()
 
 
 func _ready() -> void:
@@ -179,6 +185,8 @@ func _reset() -> void:
 	streak = 0
 	best_streak = 0
 	verdicts.clear()
+	_plucks.clear()
+	_log.clear()
 	last_verdict = ""
 
 
@@ -219,12 +227,12 @@ func _process(_dt: float) -> void:
 			if hw.song_time() >= g.t:
 				_judge(g, true)
 			continue
-		if now > g.t + (chord_late if g.midi.size() > 1 else late) * hw.tempo:
+		if now > _deadline(g):
 			_judge(g, false)
 			continue
 		if g.midi.size() > 1 and now - _struck < CHORD_WAIT * hw.tempo:
 			continue
-		if _was_struck(g) and _sounds_like(g):
+		if _was_struck(g) and _sounds_like(g) and not _belongs_to_next(i):
 			var offset := NAN
 			if _plucked and not g.legato:
 				offset = (_struck - g.t) / hw.tempo
@@ -236,6 +244,68 @@ func _process(_dt: float) -> void:
 			break                       # one pluck hits one note (or chord)
 
 
+## Last moment a group can still be hit. A pluck that was in time gets time to show its pitch,
+## or everything played a little late would be missed.
+func _deadline(g: Dictionary) -> float:
+	var chord: bool = g.midi.size() > 1
+	var at: float = g.t + (chord_late if chord else late) * hw.tempo
+	if _struck > _used and _struck >= g.t - early * hw.tempo and _struck <= g.t + late * hw.tempo:
+		at = maxf(at, _struck + (CHORD_SETTLE if chord else SETTLE) * hw.tempo)
+	return at
+
+
+## The same thing comes again soon and the pluck is nearer to that: this one was left out.
+## Otherwise one missed note in a fast run would shift all the ones after it.
+func _belongs_to_next(i: int) -> bool:
+	var g := hw.chart.groups[i]
+	if g.legato or i + 1 >= hw.chart.groups.size():
+		return false
+	var after := hw.chart.groups[i + 1]
+	return hw.results[after.notes[0]] == Highway.PENDING and not after.legato \
+		and absf(after.t - _struck) < absf(g.t - _struck) and _sounds_like(after)
+
+
+## Was the last pluck meant for a later note? Then don't blame (and use up) that one.
+func _nearer_to_next(g: Dictionary) -> bool:
+	var groups := hw.chart.groups
+	for i in range(_first, groups.size()):
+		if groups[i].t > g.t:
+			return absf(groups[i].t - _struck) < absf(g.t - _struck)
+	return false
+
+
+## The delay at which this attempt's plucks fit the notes best, in seconds, or NAN if it's unclear.
+## Looks at all plucks, also those that were too far off to score, so it works when nothing does.
+func best_latency() -> float:
+	const STEP := 0.005
+	const SPREAD := 0.04
+	if _plucks.size() < 16:
+		return NAN
+	var times := PackedFloat64Array()
+	for g in hw.chart.groups:
+		times.append(g.t)
+	var best := NAN
+	var most := 0.0
+	var sum := 0.0
+	var steps := 81                     # 0 .. 400 ms
+	for s in steps:
+		var fit := 0.0
+		for p in _plucks:
+			var t := p - s * STEP * hw.tempo
+			var at := times.bsearch(t)
+			var off := INF
+			for k in [at - 1, at]:
+				if k >= 0 and k < times.size():
+					off = minf(off, absf(times[k] - t))
+			fit += maxf(0.0, 1.0 - off / (SPREAD * hw.tempo))
+		sum += fit
+		if fit > most:
+			most = fit
+			best = s * STEP
+	# Evenly spaced notes fit at several delays, random plucking at none: only trust a clear winner.
+	return best if most > 0.5 * _plucks.size() and most > 1.6 * sum / steps else NAN
+
+
 ## Work out when the last new sound started, in song time.
 func _listen(now: float) -> void:
 	var n: int = input.onsets()
@@ -243,6 +313,7 @@ func _listen(now: float) -> void:
 	if n != _onsets:
 		_onsets = n
 		_struck = now - input.onset_age() * hw.tempo
+		_plucks.append(_struck + input_latency * hw.tempo)
 		_plucked = true
 		_last_pitch = roundi(midi) if midi >= 0.0 else -1
 		_heard = -1
@@ -268,20 +339,25 @@ func _was_struck(g: Dictionary) -> bool:
 func _sounds_like(g: Dictionary) -> bool:
 	if g.muted:
 		return true                     # a percussive "chk" has no pitch: the strike is enough
+	var easier := PALM_EASIER if g.palm else 0.0
 	if g.midi.size() > 1:
-		return input.chord_match(g.midi, hw.chart.cents) >= CHORD_PASS
+		_score = input.chord_match(g.midi, hw.chart.cents)
+		return _score >= CHORD_PASS - easier
 	var midi := detected_midi()
-	if midi >= 0.0 and _matches(midi, g.midi[0]):
+	if midi >= 0.0 and _matches(midi, g):
 		return true
 	# Another string still ringing confuses the pitch detector; the spectrum can still tell.
-	return input.chord_match(g.midi, hw.chart.cents) >= SINGLE_PASS
+	_score = input.chord_match(g.midi, hw.chart.cents)
+	return _score >= SINGLE_PASS - easier
 
 
-func _matches(midi: float, expected: int) -> bool:
-	var d := midi - expected
+## Anywhere between the start and end of a bend or slide will do: it's moving when we hear it.
+func _matches(midi: float, g: Dictionary) -> bool:
+	var slack := cents_tolerance / 100.0
+	var d: float = midi - g.midi[0] - g.low + slack
 	if octave_tolerant:
-		d = fposmod(d + 6.0, 12.0) - 6.0
-	return absf(d) * 100.0 <= cents_tolerance
+		d = fposmod(d, 12.0)
+	return d >= 0.0 and d <= g.high - g.low + 2.0 * slack
 
 
 ## `offset` = how late the pluck was in real seconds, NAN if not known (slides, hammer-ons).
@@ -298,12 +374,15 @@ func _judge(g: Dictionary, hit: bool, offset := NAN) -> void:
 		misses += 1
 		streak = 0
 		# Something was plucked around that time, so it was the wrong thing. Otherwise: nothing.
-		kind = "wrong" if _struck > _used and _struck >= g.t - early * hw.tempo else "silent"
+		kind = "wrong" if _struck > _used and _struck >= g.t - early * hw.tempo and not _nearer_to_next(g) else "silent"
 		last_verdict = "missed"
 		if kind == "wrong":
 			_used = _struck             # that pluck is spent, don't blame it for the next miss too
 			last_verdict = "wrong chord" if g.midi.size() > 1 else \
 				("heard " + Chart.midi_name(_heard) if _heard >= 0 else "wrong note")
+	_log.append("%.3f,%s,%s,%s,%s,%.2f,%.4f" % [g.t, "+".join(Array(g.midi).map(func(m): return str(m))), kind,
+		"" if is_nan(offset) else "%d" % roundi(offset * 1000.0), "%.1f" % detected_midi(), _score, input.level() if input else 0.0])
+	_score = 0.0
 	last_kind = kind
 	last_group_size = g.notes.size()
 	last_group_last = g.notes[-1]
@@ -311,6 +390,18 @@ func _judge(g: Dictionary, hit: bool, offset := NAN) -> void:
 	for i in g.notes:
 		hw.results[i] = Highway.HIT if hit else Highway.MISS
 		judged.emit(i, hit)
+
+
+## Everything the detector decided, for looking into problems: user://last_run.csv
+func save_log() -> void:
+	if autoplay or _log.is_empty():
+		return
+	var f := FileAccess.open("user://last_run.csv", FileAccess.WRITE)
+	if f:
+		f.store_line("# %s  latency %d ms  best fit %s ms  plucks %d" % [hw.chart.name_line(), roundi(input_latency * 1000.0),
+			str(roundi(best_latency() * 1000.0)) if not is_nan(best_latency()) else "?", _plucks.size()])
+		f.store_line("time,expected,verdict,offset_ms,heard,match,level")
+		f.store_string("\n".join(_log) + "\n")
 
 
 ## What went wrong in this attempt, a few lines of text.
