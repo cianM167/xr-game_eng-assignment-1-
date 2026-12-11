@@ -23,6 +23,10 @@ const ON_TIME := 0.05                   # s off the beat that still counts as "o
 const TIMING_SAMPLES := 24
 const MIC_PERMISSION := "android.permission.RECORD_AUDIO"
 const NEVER := -1.0e9
+const KIND_COLORS := {
+	"good": Color("4fe07a"), "early": Color("ffd23a"), "late": Color("ffd23a"),
+	"wrong": Color("ff3b30"), "silent": Color("8a8a94"),
+}
 
 @onready var hw: Highway = get_parent()
 
@@ -34,6 +38,9 @@ var streak := 0
 var best_streak := 0
 
 var verdicts: Array[Dictionary] = []    # this attempt, see _judge()
+var last_kind := "good"                 # key of KIND_COLORS; these are set before `judged` is emitted
+var last_group_size := 1                # strings in that note or chord ...
+var last_group_last := -1               # ... and the last index `judged` is emitted for
 var last_verdict := ""                  # e.g. "late 60 ms", "heard F3"
 
 var _first := 0                         # first group not yet judged
@@ -297,6 +304,9 @@ func _judge(g: Dictionary, hit: bool, offset := NAN) -> void:
 			_used = _struck             # that pluck is spent, don't blame it for the next miss too
 			last_verdict = "wrong chord" if g.midi.size() > 1 else \
 				("heard " + Chart.midi_name(_heard) if _heard >= 0 else "wrong note")
+	last_kind = kind
+	last_group_size = g.notes.size()
+	last_group_last = g.notes[-1]
 	verdicts.append({"group": g, "kind": kind})
 	for i in g.notes:
 		hw.results[i] = Highway.HIT if hit else Highway.MISS

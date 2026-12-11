@@ -6,6 +6,7 @@ extends Node3D
 @export var placer: HighwayPlacer
 @export var matcher: NeckMatcher
 @export var follower: NeckFollower
+@export var controller: GuitarController
 @export var menu: RoomMenu
 @export var camera: XRCamera3D
 @export var left: XRHand
@@ -17,6 +18,7 @@ const COLUMN := 0.135
 var play: PokeButton
 var match_neck: PokeButton
 var move: PokeButton
+var fixed: PokeButton
 var autoplay: PokeButton
 
 var _captions := {}                     # PokeButton -> Callable returning its text
@@ -39,15 +41,18 @@ func _ready() -> void:
 	_add(0, 9, session.next_level, func(): return "Level: " + Chart.LEVELS[session.level])
 
 	match_neck = _add(1, 0, _toggle_match, func(): return "Cancel" if _matching() else "Match neck")
-	_add(1, 1, _toggle_follow, func(): return "Follow guitar: " + _on(follower.enabled))
-	move = _add(1, 2, func(): placer.moving = not placer.moving, func(): return "Move: ON (pinch)" if placer.moving else "Move: off")
-	_add(1, 3, _reset_position, func(): return "Reset position")
-	_add(1, 4, _flip_strings, func(): return "Low string: " + ("top" if hw.low_string_on_top else "bottom"))
-	autoplay = _add(1, 5, func(): judge.autoplay = not judge.autoplay, func(): return "Autoplay: " + _on(judge.autoplay))
-	_add(1, 6, judge.auto_latency, func(): return "Latency from playing")
-	_add(1, 7, func(): judge.set_latency(judge.input_latency - 0.005), func(): return "Latency -")
-	_add(1, 8, func(): judge.set_latency(judge.input_latency + 0.005), func(): return "Latency +")
-	_add(1, 9, judge.next_device, func(): return "Next input device")
+	fixed = _add(1, 1, _toggle_fixed, _fixed_caption)
+	_add(1, 2, _toggle_follow, func(): return "Follow guitar: " + _on(follower.enabled))
+	move = _add(1, 3, func(): placer.moving = not placer.moving, func(): return "Move: ON (pinch)" if placer.moving else "Move: off")
+	_add(1, 4, _reset_position, func(): return "Reset position")
+	_add(1, 5, placer.next_neck_length, func(): return "Neck: %s in" % str(placer.neck_length()))
+	_add(1, 6, _flip_strings, func(): return "Low string: " + ("top" if hw.low_string_on_top else "bottom"))
+	autoplay = _add(1, 7, func(): judge.autoplay = not judge.autoplay, func(): return "Autoplay: " + _on(judge.autoplay))
+	_add(2, 0, judge.auto_latency, func(): return "Latency from playing")
+	_add(2, 1, func(): judge.set_latency(judge.input_latency - 0.005), func(): return "Latency -")
+	_add(2, 2, func(): judge.set_latency(judge.input_latency + 0.005), func(): return "Latency +")
+	_add(2, 3, judge.next_device, func(): return "Next input device")
+	_add(2, 4, session.refresh, func(): return "Refresh songs")
 	matcher.measured.connect(_on_measured)
 
 
@@ -78,6 +83,8 @@ func _toggle_match() -> void:
 
 func _on_measured(nut: Vector3, twelfth: Vector3) -> void:
 	matcher.error = placer.match_neck(nut, twelfth, camera.global_transform)
+	if matcher.error == "":
+		controller.on_matched(matcher.pointer)
 
 
 func _reset_position() -> void:
@@ -85,8 +92,23 @@ func _reset_position() -> void:
 	menu.place(camera.global_transform)
 
 
+## On the guitar -> choose a spot -> done, leave it there (and again to move it).
+func _toggle_fixed() -> void:
+	if placer.matched:
+		placer.place_fixed(camera.global_transform)
+	else:
+		placer.moving = not placer.moving
+
+
+func _fixed_caption() -> String:
+	if placer.matched:
+		return "Fixed place"
+	return "Done placing" if placer.moving else "Move highway"
+
+
 func _toggle_follow() -> void:
 	follower.enabled = not follower.enabled
+	controller.enabled = follower.enabled
 	follower.relearn()
 
 

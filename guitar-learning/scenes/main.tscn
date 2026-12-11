@@ -1,5 +1,8 @@
 [gd_scene load_steps=22 format=3]
 
+[ext_resource type="Script" path="res://scripts/highway_sparks.gd" id="23_sparks"]
+[ext_resource type="Script" path="res://scripts/highway_history.gd" id="24_hist"]
+[ext_resource type="Script" path="res://scripts/guitar_controller.gd" id="22_gc"]
 [ext_resource type="Script" path="res://scripts/room_menu.gd" id="21_menu"]
 [ext_resource type="Script" path="res://scripts/neck_guide.gd" id="20_guide"]
 [ext_resource type="Script" path="res://scripts/highway.gd" id="1_hw"]
@@ -55,6 +58,7 @@ script = ExtResource("9_hand")
 [node name="RightHand" type="MultiMeshInstance3D" parent="XROrigin3D"]
 script = ExtResource("9_hand")
 tracker_name = &"/user/hand_tracker/right"
+controller_name = &"right_hand"
 
 [node name="AudioStreamPlayer" type="AudioStreamPlayer" parent="."]
 
@@ -80,6 +84,12 @@ script = ExtResource("3_gm")
 [node name="Flash" type="MultiMeshInstance3D" parent="Highway"]
 script = ExtResource("5_fl")
 
+[node name="Sparks" type="MultiMeshInstance3D" parent="Highway"]
+script = ExtResource("23_sparks")
+
+[node name="History" type="MultiMeshInstance3D" parent="Highway"]
+script = ExtResource("24_hist")
+
 [node name="Labels" type="Node3D" parent="Highway"]
 script = ExtResource("17_lab")
 
@@ -98,13 +108,14 @@ matcher = NodePath("../../NeckMatcher")
 left = NodePath("../../XROrigin3D/LeftHand")
 right = NodePath("../../XROrigin3D/RightHand")
 
-[node name="Panel" type="Node3D" parent="Menu" node_paths=PackedStringArray("session", "placer", "matcher", "follower", "menu", "camera", "left", "right")]
+[node name="Panel" type="Node3D" parent="Menu" node_paths=PackedStringArray("session", "placer", "matcher", "follower", "controller", "menu", "camera", "left", "right")]
 transform = Transform3D(0.906308, 0, 0.422618, 0, 1, 0, -0.422618, 0, 0.906308, -0.13, 0.38, 0.05)
 script = ExtResource("11_panel")
 session = NodePath("../../Session")
 placer = NodePath("../../Placer")
 matcher = NodePath("../../NeckMatcher")
 follower = NodePath("../../NeckFollower")
+controller = NodePath("../../GuitarController")
 menu = NodePath("..")
 camera = NodePath("../../XROrigin3D/XRCamera3D")
 left = NodePath("../../XROrigin3D/LeftHand")
@@ -128,11 +139,12 @@ coach = NodePath("../FingerCoach")
 hw = NodePath("../Highway")
 judge = NodePath("../Highway/Judge")
 
-[node name="Placer" type="Node" parent="." node_paths=PackedStringArray("hw", "left", "right")]
+[node name="Placer" type="Node" parent="." node_paths=PackedStringArray("hw", "left", "right", "matcher")]
 script = ExtResource("10_place")
 hw = NodePath("../Highway")
 left = NodePath("../XROrigin3D/LeftHand")
 right = NodePath("../XROrigin3D/RightHand")
+matcher = NodePath("../NeckMatcher")
 
 [node name="NeckMatcher" type="Node" parent="." node_paths=PackedStringArray("left", "right")]
 script = ExtResource("12_match")
@@ -143,13 +155,21 @@ right = NodePath("../XROrigin3D/RightHand")
 script = ExtResource("20_guide")
 matcher = NodePath("../NeckMatcher")
 
-[node name="NeckFollower" type="Node" parent="." node_paths=PackedStringArray("hw", "placer", "matcher", "fretting", "strumming")]
+[node name="NeckFollower" type="Node" parent="." node_paths=PackedStringArray("hw", "placer", "matcher", "fretting", "strumming", "controller")]
 script = ExtResource("13_follow")
 hw = NodePath("../Highway")
 placer = NodePath("../Placer")
 matcher = NodePath("../NeckMatcher")
 fretting = NodePath("../XROrigin3D/LeftHand")
 strumming = NodePath("../XROrigin3D/RightHand")
+controller = NodePath("../GuitarController")
+
+[node name="GuitarController" type="Node" parent="." node_paths=PackedStringArray("hw", "placer", "matcher", "hands")]
+script = ExtResource("22_gc")
+hw = NodePath("../Highway")
+placer = NodePath("../Placer")
+matcher = NodePath("../NeckMatcher")
+hands = [NodePath("../XROrigin3D/LeftHand"), NodePath("../XROrigin3D/RightHand")]
 
 [node name="HUD" type="CanvasLayer" parent="." node_paths=PackedStringArray("session", "readout", "left", "right", "matcher", "follower")]
 script = ExtResource("7_hud")

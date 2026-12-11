@@ -12,12 +12,12 @@ signal measured(nut: Vector3, twelfth: Vector3)
 
 enum Step { IDLE, NUT, TWELFTH }
 
-const WINDOW := 1.5                     # seconds looked back over
+const WINDOW := 1.8                     # seconds looked back over
 const HOLD_TIME := 1.0                  # seconds of steady samples needed within that
 const HOLD_RADIUS := 0.015              # "steady" = this close to the median
 const LEAVE_BUTTON := 0.12              # the finger must get this far from the button it poked, once
-const MIN_HALF_SCALE := 0.26            # nut -> 12th fret: short-scale guitar (~0.29) ...
-const MAX_HALF_SCALE := 0.45            # ... to long-scale bass (~0.43)
+const TOO_SHORT := 0.045                # m the measured nut -> 12th fret may be under what the guitar has ...
+const TOO_LONG := 0.03                  # ... or over it. Further off, one of the two points is wrong.
 const LOG_EVERY := 2.0                  # s
 
 
@@ -63,6 +63,7 @@ class Track:
 @export var left: XRHand
 @export var right: XRHand
 
+var half_scale := 0.324                 # nut -> 12th fret of this guitar, set by HighwayPlacer
 var step := Step.IDLE
 var error := ""                         # why the last attempt failed, shown in the readout
 var hint := ""                          # what's stopping the hold right now
@@ -155,7 +156,7 @@ func _usable(hand: XRHand) -> bool:
 	if step == Step.NUT:
 		return true
 	var d := hand.poke_point().distance_to(nut)
-	return d > MIN_HALF_SCALE and d < MAX_HALF_SCALE
+	return d > half_scale - TOO_SHORT and d < half_scale + TOO_LONG
 
 
 func _why_not() -> String:
@@ -163,10 +164,14 @@ func _why_not() -> String:
 		return "Can't see your hand. Look at it"
 	if step == Step.TWELFTH:
 		var d := _poked_with.poke_point().distance_to(nut)
-		if d <= MIN_HALF_SCALE:
-			return "%.0f cm from the nut: go further" % (d * 100.0)
-		if d >= MAX_HALF_SCALE:
-			return "%.0f cm from the nut: too far" % (d * 100.0)
+		var problem := ""
+		if d <= half_scale - TOO_SHORT:
+			problem = "go further"
+		elif d >= half_scale + TOO_LONG:
+			problem = "too far"
+		if problem:
+			return "%.0f cm from the nut, should be %.0f: %s\nGreen dot not on the nut? Poke Cancel" % [
+				d * 100.0, half_scale * 100.0, problem]
 	return ""
 
 

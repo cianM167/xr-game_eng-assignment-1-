@@ -1,9 +1,9 @@
 extends MultiMeshInstance3D
 ## Hit/miss feedback at the strike line, driven by NoteJudge.judged.
-## Hit: bright burst in the string colour that grows and fades. Miss: short red blip.
+## Hit: bright burst in the string colour that grows and fades. Miss: short blip, red for a wrong
+## note, grey for one that wasn't heard.
 
 const FLASH_TIME := 0.2
-const MISS_COLOR := Color(1.0, 0.15, 0.1)
 const MAX_FLASHES := 24                 # fixed pool; oldest is dropped when full
 
 @onready var hw: Highway = get_parent()
@@ -24,7 +24,7 @@ func _ready() -> void:
 func _on_judged(i: int, hit: bool) -> void:
 	if _active.size() >= MAX_FLASHES:
 		_active.pop_front()
-	_active.append({"i": i, "hit": hit, "t0": _wall()})
+	_active.append({"i": i, "hit": hit, "t0": _wall(), "miss_color": NoteJudge.KIND_COLORS[judge.last_kind]})
 
 
 func _process(_dt: float) -> void:
@@ -46,7 +46,7 @@ func _process(_dt: float) -> void:
 			c = Highway.STRING_COLORS[s].lerp(Color.WHITE, 0.6)
 		else:
 			size = Vector3(span.y * 1.1, hw.string_spacing * 0.6, 1.0)
-			c = MISS_COLOR
+			c = a.miss_color
 		c.a = 1.0 - p
 		multimesh.set_instance_transform(k, Transform3D(Basis.from_scale(size), pos))
 		multimesh.set_instance_color(k, c)

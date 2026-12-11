@@ -18,6 +18,7 @@ extends Node
 @export var matcher: NeckMatcher
 @export var fretting: XRHand
 @export var strumming: XRHand
+@export var controller: GuitarController
 
 const BODY := 0.85                      # strumming point / pivot, as a fraction of the scale length
 const MAX_FRETTING := 0.7               # further up than this the hand is too close to the pivot to steer
@@ -90,15 +91,21 @@ func status() -> String:
 		return "not matched"
 	if not enabled:
 		return "fixed"
+	if controller.active():
+		return controller.status()
 	return "following" if holding else "holding (%s)" % _why
 
 
 func _process(dt: float) -> void:
-	if not enabled or not placer.matched or placer.moving or matcher.step != NeckMatcher.Step.IDLE:
+	if not enabled or controller.active() or not placer.matched or placer.moving or matcher.step != NeckMatcher.Step.IDLE:
 		return
 	_clock += dt
 	_log()
 	var at_body := _body_error(dt)
+	if not holding and at_body != Vector2.ZERO:
+		# The neck end is unknown, but the guitar did move: take all of it along.
+		_shift_neck(0.0, at_body, hw.scale_length * BODY, at_body)
+		_calm_pose = hw.global_transform
 	if not fretting.tracked:
 		_why = "can't see fretting hand"
 		_unseen += dt
@@ -181,7 +188,7 @@ func _take_hold(local: Vector3, error: Vector2, dt: float) -> bool:
 
 
 func _on_fretboard(local: Vector3) -> bool:
-	return local.x > -0.1 * hw.scale_length and local.x < MAX_FRETTING * hw.scale_length
+	return local.x > -0.25 * hw.scale_length and local.x < MAX_FRETTING * hw.scale_length
 
 
 ## Knuckles from index to little finger run along the neck, towards the body.

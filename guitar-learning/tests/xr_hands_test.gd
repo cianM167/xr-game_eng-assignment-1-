@@ -115,20 +115,24 @@ func _initialize() -> void:
 	_hand(l, Vector3(-0.3, 0.7, 0.3), 0.08)
 	var nut := Vector3(-0.35, 0.95, -0.35)
 	var along := Vector3(0.9, -0.25, 0.2).normalized()
+	while placer.neck_length() != 24.75:
+		placer.next_neck_length()
 	var twelfth := nut + along * 0.6287 * 0.5
 	var matcher: NeckMatcher = main.get_node("NeckMatcher")
 	await _poke(panel.match_neck)
 	var menu_at := panel.global_transform
 	check("match starts", matcher.step == NeckMatcher.Step.NUT)
-	await create_timer(1.3).timeout
+	await create_timer(1.6).timeout
 	check("finger still at the button isn't the nut", matcher.step == NeckMatcher.Step.NUT)
 	await _hold(nut)
 	check("nut captured", matcher.step == NeckMatcher.Step.TWELFTH)
 	await _hold(nut + along * 0.1)
 	check("too close to be the 12th fret", matcher.step == NeckMatcher.Step.TWELFTH)
+	await _hold(nut + along * 0.36)
+	check("too far to be the 12th fret", matcher.step == NeckMatcher.Step.TWELFTH)
 	await _hold(twelfth)
 	check("match finished", matcher.step == NeckMatcher.Step.IDLE and placer.matched)
-	check("neck length measured", absf(hw.scale_length - 0.6287) < 0.001)
+	check("neck length as set", absf(hw.scale_length - 0.6287) < 0.001)
 	for f: int in [0, 5, 12, 24]:
 		var real := nut + along * 0.6287 * (1.0 - pow(2.0, -f / 12.0))
 		var off := hw.to_global(Vector3(hw.fret_x(f), 0, 0)) - real
@@ -152,7 +156,7 @@ func _initialize() -> void:
 	# A moving finger isn't a hold; nor is the other hand just resting on the neck.
 	await _poke(panel.match_neck)
 	var from := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - from < 2000:
+	while Time.get_ticks_msec() - from < 2400:
 		_hand(r, nut + along * 0.1 * (Time.get_ticks_msec() - from) / 1000.0, 0.08)
 		await process_frame
 	check("sliding finger not captured", matcher.step == NeckMatcher.Step.NUT)
@@ -161,7 +165,7 @@ func _initialize() -> void:
 	await create_timer(1.8).timeout
 	check("resting hand not captured", matcher.step == NeckMatcher.Step.NUT)
 	_curl_middle(l)
-	await create_timer(1.3).timeout
+	await create_timer(1.6).timeout
 	check("other hand may point", matcher.step == NeckMatcher.Step.TWELFTH)
 	check("guide shown", main.get_node("NeckGuide").visible)
 	matcher.cancel()
@@ -173,6 +177,63 @@ func _initialize() -> void:
 	placer.restore(HEAD)
 	check("match saved and restored", placer.matched and absf(hw.scale_length - 0.6287) < 0.001
 		and hw.low_string_on_top and hw.global_transform.is_equal_approx(matched_at))
+
+	# Fingertip readings 2.5 cm short: same fret spacing, error shared between the ends.
+	placer.match_neck(nut + along * 0.0125, twelfth - along * 0.0125, HEAD)
+	check("short reading corrected", hw.global_transform.origin.distance_to(matched_at.origin) < 0.001
+		and absf(hw.scale_length - 0.6287) < 0.001)
+
+	# Fixed place: off the guitar, into Move, stays put, remembered.
+	await _poke(panel.fixed)
+	check("fixed place starts in Move", not placer.matched and placer.moving)
+	_hand(l, Vector3(0, 1, -0.4), 0.01)
+	await _frames(2)
+	_hand(l, Vector3(0.1, 1.05, -0.4), 0.01)
+	await _frames(2)
+	_hand(l, Vector3(-0.3, 0.7, 0.3), 0.08)
+	await _frames(2)
+	await _poke(panel.fixed)
+	var spot := hw.global_transform
+	_fret_fingers(hw, [5, 6, 7, 8], true)
+	await _frames(20)
+	check("fixed place stays put", not placer.moving and hw.global_transform.is_equal_approx(spot))
+	placer.match_neck(nut, twelfth, HEAD)
+	await _poke(panel.fixed)
+	check("fixed place remembered", hw.global_transform.is_equal_approx(spot))
+	placer.match_neck(nut, twelfth, HEAD)
+
+	# A controller on the headstock, pointing with the other one. No hands at all.
+	l.has_tracking_data = false
+	r.has_tracking_data = false
+	var lc := _controller("left_hand")
+	var rc := _controller("right_hand")
+	var on_head := Transform3D(Basis(Vector3.UP, 0.4), nut - along * 0.1)
+	_pose(lc, on_head)
+	for z: float in [0.06, 0.03, -0.01]:
+		_pose(rc, Transform3D(Basis.IDENTITY, panel.match_neck.to_global(Vector3(0, 0, z))))
+		await _frames(2)
+	check("controller pokes buttons", matcher.step == NeckMatcher.Step.NUT)
+	for p in [nut, twelfth]:
+		_pose(rc, Transform3D(Basis.IDENTITY, p))
+		await create_timer(1.6).timeout
+	var gc: GuitarController = main.get_node("GuitarController")
+	check("locks to the controller on the guitar", gc.active() and gc.mounted == lh)
+	var start := hw.global_transform
+	var swing := Transform3D(Basis(Vector3(0.3, 1, 0.2).normalized(), 0.5), Vector3(0.1, -0.05, 0.08))
+	_pose(lc, swing * on_head)
+	await create_timer(0.4).timeout
+	check("highway moves rigidly with it", hw.global_transform.origin.distance_to((swing * start).origin) < 0.001
+		and hw.global_basis.x.angle_to((swing * start).basis.x) < 0.002)
+	_pose(lc, on_head, XRPose.XR_TRACKING_CONFIDENCE_LOW)
+	await _frames(20)
+	check("holds still while it's out of sight", hw.global_transform.origin.distance_to((swing * start).origin) < 0.001)
+	check("strapped controller isn't a hand", not lh.tracked)
+	XRServer.remove_tracker(lc)
+	XRServer.remove_tracker(rc)
+	placer.reset(HEAD)
+	check("lets go when taken off the guitar", gc.mounted == null)
+	r.has_tracking_data = true
+	placer.match_neck(nut, twelfth, HEAD)
 
 	# Fingering: one finger per fret at the 5th position, as the headset would see it.
 	var coach: FingerCoach = main.get_node("FingerCoach")
@@ -238,6 +299,18 @@ func check(what: String, ok: bool) -> void:
 		failures += 1
 
 
+func _controller(side: String) -> XRControllerTracker:
+	var c := XRControllerTracker.new()
+	c.name = side
+	c.profile = "/interaction_profiles/oculus/touch_controller"
+	XRServer.add_tracker(c)
+	return c
+
+
+func _pose(c: XRControllerTracker, at: Transform3D, confidence := XRPose.XR_TRACKING_CONFIDENCE_HIGH) -> void:
+	c.set_pose(&"aim", at, Vector3.ZERO, Vector3.ZERO, confidence)
+
+
 func _frames(n: int) -> void:
 	for i in n:
 		await process_frame
@@ -277,7 +350,7 @@ func _fret_fingers(hw: Highway, frets: Array, really_seen: bool) -> void:
 
 func _hold(p: Vector3) -> void:
 	_hand(r, p, 0.08)
-	await create_timer(1.3).timeout
+	await create_timer(1.6).timeout
 
 
 ## 4 mm of jitter, one frame in four lost, one in ten 5 cm off.
@@ -285,7 +358,7 @@ func _shaky(p: Vector3) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1
 	var from := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - from < 2200:
+	while Time.get_ticks_msec() - from < 2800:
 		var noise := Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * 0.004
 		if rng.randf() < 0.1:
 			noise += Vector3(0, 0.05, 0)

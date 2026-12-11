@@ -15,9 +15,12 @@ Build the Rust library first (and after changing `rust/`): `rust/build.sh releas
 Songs are folders in [OpenSongChart](https://github.com/mikeoliphant/OpenSongChart) format
 (`song.json`, `song.ogg`, ...). They are never part of this repository.
 
+Rocksmith 2014 songs you own can be converted with
+[ChartConverter](https://github.com/mikeoliphant/ChartConverter) (unpack it in `tools/ChartConverter/`).
+
 - Desktop: "Open songs folder" in the menu, copy them in, then "Refresh songs".
-- Quest: run the app once, then `adb push "My Song" /sdcard/Android/data/org.guitarlearning.app/files/songs/`
-  and restart it.
+- Quest: run the app once, then `guitar-learning/push_songs.sh` copies the desktop folder over USB.
+  Poke "Refresh songs".
 
 ## Quest 2
 
@@ -32,6 +35,16 @@ The app is under "Unknown Sources" in the headset's app list. The first time, al
 1. Poke **Match neck**, then rest that fingertip on the nut, then on the 12th fret.
 2. Poke **Tuner** and pluck a string. This also shows whether the microphone hears you.
 3. Pick a song on the right and poke **Play**.
+
+### Keeping the highway on the guitar
+
+- **Hands** (default): hold the neck with your fretting hand and match. Follows roughly; loses the
+  neck when the headset can't see that hand. Set "Neck: 25.5 in" to your guitar's scale length.
+- **Controller**: strap one controller to the headstock and match by pointing with the other one
+  (the dot at its front end is the fingertip, the trigger pinches). The highway is then locked to it.
+  Turn off automatic switching between hands and controllers in the headset's settings.
+- **Fixed place**: the highway hangs in the room. Pinch to drag it, both hands to turn and resize,
+  then "Done placing".
 
 ## Tests
 

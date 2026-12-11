@@ -30,6 +30,18 @@ func open() -> void:
 			return
 
 
+## Look for songs copied in since, keeping the loaded one.
+func refresh() -> void:
+	var loaded: String = entries[current].id
+	entries = SongLibrary.scan()
+	for i in entries.size():
+		if entries[i].id == loaded:
+			current = i
+			return
+	current = 0
+	load_song(0)
+
+
 func load_song(i: int) -> bool:
 	var chart: Chart = entries[i].load.call()
 	if chart.error != "":

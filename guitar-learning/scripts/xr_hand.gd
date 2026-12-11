@@ -1,9 +1,10 @@
 class_name XRHand
 extends MultiMeshInstance3D
-## One tracked hand. Reads the 26 OpenXR joints every frame, draws them as dots and detects
-## pinches. Must be a child of XROrigin3D: joint poses are in tracking space.
+## One tracked hand, or the controller in it. Reads the 26 OpenXR joints every frame, draws them as
+## dots and detects pinches. With a controller, its front end is the "fingertip" and the trigger the pinch. Must be a child of XROrigin3D: joint poses are in tracking space.
 
 @export var tracker_name: StringName = &"/user/hand_tracker/left"
+@export var controller_name: StringName = &"left_hand"
 
 const THUMB_TIP := XRHandTracker.HAND_JOINT_THUMB_TIP
 const INDEX_TIP := XRHandTracker.HAND_JOINT_INDEX_FINGER_TIP
@@ -24,7 +25,14 @@ const PINCH_END := 0.035
 var tips_only := false                  # passthrough: you can see your real hand, so just mark fingertips
 var tracked := false
 var pinching := false
+var controller_tracked := false
+var controller_pose := Transform3D.IDENTITY     # world space
+var on_guitar := false                  # this controller is strapped to the guitar: not a hand any more
 var joints := PackedVector3Array()      # joint positions, local to this node; valid while `tracked`
+
+
+var _reported := ""
+var _next_report := 0
 
 
 func _ready() -> void:
@@ -49,7 +57,13 @@ func _ready() -> void:
 func _process(_dt: float) -> void:
 	# Look the tracker up every frame: the runtime adds and removes it as it likes.
 	var t := XRServer.get_tracker(tracker_name) as XRHandTracker
-	tracked = t != null and t.has_tracking_data and _valid(t, THUMB_TIP) and _valid(t, INDEX_TIP)
+	# While you hold a controller the headset may invent a hand around it: that doesn't count.
+	var real := t != null and t.has_tracking_data and t.hand_tracking_source != XRHandTracker.HAND_TRACKING_SOURCE_CONTROLLER
+	_read_controller(real)
+	if controller_tracked and not on_guitar:
+		_use_controller()
+		return
+	tracked = real and not on_guitar and _valid(t, THUMB_TIP) and _valid(t, INDEX_TIP)
 	if not tracked:
 		pinching = false
 		multimesh.visible_instance_count = 0
@@ -62,6 +76,46 @@ func _process(_dt: float) -> void:
 	var gap := joints[THUMB_TIP].distance_to(joints[INDEX_TIP])
 	pinching = gap < (PINCH_END if pinching else PINCH_START)
 	_draw_joints(t)
+
+
+func _read_controller(hand_seen: bool) -> void:
+	controller_tracked = false
+	var c := XRServer.get_tracker(controller_name) as XRPositionalTracker
+	_report(c, hand_seen)
+	# Bare hands can show up as a pretend controller too.
+	if c == null or hand_seen or c.profile.contains("hand"):
+		return
+	var pose: XRPose = null
+	for pose_name: StringName in [&"aim", &"aim_pose", &"default", &"default_pose"]:
+		if c.has_pose(pose_name):
+			pose = c.get_pose(pose_name)
+			break
+	# Low confidence = out of the cameras' sight, position is only a guess.
+	if pose and pose.has_tracking_data and pose.tracking_confidence == XRPose.XR_TRACKING_CONFIDENCE_HIGH:
+		controller_tracked = true
+		controller_pose = get_parent().global_transform * pose.get_adjusted_transform()
+
+
+func _use_controller() -> void:
+	tracked = true
+	var tip := to_local(controller_pose.origin)
+	joints.fill(tip)
+	var c := XRServer.get_tracker(controller_name) as XRPositionalTracker
+	var trigger = c.get_input(&"trigger")
+	var pull: float = trigger if trigger is float else 0.0
+	pinching = pull > (0.4 if pinching else 0.6)
+	multimesh.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3.ONE * 0.006), tip))
+	multimesh.set_instance_color(0, PINCH_COLOR if pinching else TIP_COLORS[INDEX_TIP])
+	multimesh.visible_instance_count = 1
+
+
+## Log changes: what the headset reports decides whether a strapped controller can work.
+func _report(c: XRPositionalTracker, hand_seen: bool) -> void:
+	var now := "%s controller %s" % ["hand" if hand_seen else "no hand,", c.profile.get_file() if c else "none"]
+	if now != _reported and Time.get_ticks_msec() > _next_report:
+		_next_report = Time.get_ticks_msec() + 2000
+		_reported = now
+		print("%s: %s" % [name, now])
 
 
 ## Fingertip used for poking buttons, in world space.

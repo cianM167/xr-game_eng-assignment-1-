@@ -1,9 +1,10 @@
 extends MultiMeshInstance3D
 ## Note gems. Each frame, notes inside the visible window are packed into
 ## instances 0..k-1 and visible_instance_count = k hides the rest.
-## Hit notes vanish; missed notes go dark and keep scrolling past.
+## Hit notes vanish; missed notes go dark red and keep scrolling past.
 
 const TARGETS := 6                       # extra instances: the next note or chord, marked on the board
+const MISSED := Color(0.45, 0.06, 0.05)
 const PASS_WINDOW := 0.3                # seconds a gem lingers past the strike line
 
 @onready var hw: Highway = get_parent()
@@ -42,7 +43,9 @@ func _process(_dt: float) -> void:
 		# Open strings are long thin bars, fretted notes are blocks.
 		var size := Vector3(span.y, hw.string_spacing * (0.4 if n.fret > 0 else 0.15), 0.04)
 		var c := Highway.STRING_COLORS[n.string]
-		if result != Highway.PENDING:   # missed, or outside the section being practised
+		if result == Highway.MISS:
+			c = MISSED
+		elif result != Highway.PENDING: # outside the section being practised
 			c = c.darkened(0.75)
 		multimesh.set_instance_transform(k, Transform3D(Basis.from_scale(size), pos))
 		multimesh.set_instance_color(k, c)

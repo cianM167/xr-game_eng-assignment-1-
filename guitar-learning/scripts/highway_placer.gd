@@ -12,6 +12,7 @@ signal placed                           # highway was put somewhere new (not by 
 @export var hw: Highway
 @export var left: XRHand
 @export var right: XRHand
+@export var matcher: NeckMatcher
 
 const MIN_SCALE := 0.5
 const MAX_SCALE := 3.0
@@ -22,6 +23,10 @@ const FREE_SPACING := 0.05
 const NECK_SPACING := 0.025
 const NECK_CLEARANCE := 0.04            # float this far above the neck, so your hand stays visible
 
+## Fingertip tracking is a few cm out, so the neck's length comes from the player, not the measurement.
+const NECK_LENGTHS := [24.0, 24.75, 25.5, 30.0, 34.0]   # inches; the last two are basses
+const INCH := 0.0254
+
 var moving := false
 var matched := false                    # highway is at true size on a real neck: don't resize it
 var save_path := "user://placement.cfg"
@@ -29,6 +34,26 @@ var save_path := "user://placement.cfg"
 var _grabbing: Array[XRHand] = []       # hands pinching as of the last baseline
 var _start_points: Array[Vector3] = []  # where those pinches started
 var _start_xform := Transform3D.IDENTITY
+
+
+func _ready() -> void:
+	matcher.half_scale = neck_length() * INCH * 0.5
+
+
+## Inches, nut to bridge.
+func neck_length() -> float:
+	return Settings.read("neck_length", 25.5)
+
+
+func next_neck_length() -> void:
+	Settings.write("neck_length", NECK_LENGTHS[(NECK_LENGTHS.find(neck_length()) + 1) % NECK_LENGTHS.size()])
+	matcher.half_scale = neck_length() * INCH * 0.5
+	if matched:                         # keep the 12th fret where it is
+		var twelfth := hw.to_global(Vector3(hw.scale_length * 0.5, 0, 0))
+		hw.set_layout(matcher.half_scale * 2.0, hw.string_spacing, hw.low_string_on_top)
+		hw.global_position = twelfth - hw.global_basis.x * matcher.half_scale
+		save()
+		placed.emit()
 
 
 func _process(_dt: float) -> void:
@@ -101,14 +126,32 @@ func match_neck(nut: Vector3, twelfth: Vector3, head: Transform3D) -> String:
 	if along.dot(head.basis.x) <= 0.0:
 		return "Nut should be on your left: touch the nut first, then the 12th fret."
 	matched = true
-	hw.set_layout(along.length() * 2.0, NECK_SPACING, true)     # held guitar: low E is the top string
-	hw.global_transform = on_neck(nut, twelfth)
+	moving = false
+	# Each point is off by a bit: spread that over both by centring the known length between them.
+	var half := along.normalized() * matcher.half_scale * 0.5
+	var middle := (nut + twelfth) * 0.5
+	hw.set_layout(matcher.half_scale * 2.0, NECK_SPACING, true)     # held guitar: low E is the top string
+	hw.global_transform = on_neck(middle - half, middle + half)
 	save()
 	placed.emit()
 	return ""
 
 
-## Back to free-standing. Keeps the measured neck length.
+## Free-standing in the room, where the player last put it if that's in reach. Starts in Move mode.
+func place_fixed(head: Transform3D) -> void:
+	matched = false
+	moving = true
+	hw.set_layout(hw.scale_length, FREE_SPACING, hw.low_string_on_top)
+	var cfg := ConfigFile.new()
+	cfg.load(save_path)
+	var spot = cfg.get_value("placement", "fixed", null)
+	hw.global_transform = spot if spot is Transform3D and spot.origin.distance_to(head.origin) < MAX_RESTORE_DISTANCE \
+		else in_front_of(head, hw.width())
+	save()
+	placed.emit()
+
+
+## Back to free-standing, straight in front.
 func reset(head: Transform3D) -> void:
 	matched = false
 	hw.set_layout(hw.scale_length, FREE_SPACING, hw.low_string_on_top)
@@ -135,6 +178,9 @@ func restore(head: Transform3D) -> void:
 
 func save() -> void:
 	var cfg := ConfigFile.new()
+	cfg.load(save_path)                 # keep the fixed spot while on the guitar
+	if not matched:
+		cfg.set_value("placement", "fixed", hw.global_transform)
 	cfg.set_value("placement", "transform", hw.global_transform)
 	cfg.set_value("placement", "matched", matched)
 	cfg.set_value("placement", "scale_length", hw.scale_length)
