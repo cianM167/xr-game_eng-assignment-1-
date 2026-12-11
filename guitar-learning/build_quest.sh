@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-ssh buildbox 'pgrep -f "throttle.py 18080" >/dev/null || (cd ~/quest-toolchain && nohup python3 throttle.py 18080 2000000 >proxy.log 2>&1 </dev/null &)'
+ssh buildbox 'pgrep -f "^python3 [t]hrottle.py 18080" >/dev/null || { cd ~/quest-toolchain; setsid python3 throttle.py 18080 2000000 >proxy.log 2>&1 </dev/null & }'
 
 echo "== Rust library"
 (cd ../rust && rb 'NDK=$HOME/quest-toolchain/sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin \
