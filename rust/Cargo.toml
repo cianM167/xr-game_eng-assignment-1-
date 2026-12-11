@@ -8,7 +8,14 @@ crate-type = ["cdylib"]
 
 [dependencies]
 godot = "0.5.6"
-cpal = "0.18.2"
 rtrb = "0.4.1"
 pitch-detection = "0.3.0"
 rustfft = "6.4.1"
+
+# Desktop audio input.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+cpal = "0.18.2"
+
+# Quest: AAudio directly, because cpal can't turn off Android's voice processing.
+[target.'cfg(target_os = "android")'.dependencies]
+ndk = { version = "0.9", default-features = false, features = ["audio", "api-level-28"] }

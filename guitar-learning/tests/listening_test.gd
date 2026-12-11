@@ -70,6 +70,7 @@ func _initialize() -> void:
 		"wrong":
 			ok = judge.hits <= n * 0.03
 	print("RESULT %s  %-26s %-6s hits %d/%d  timing %+.0f ms" % ["PASS" if ok else "FAIL", hw.chart.title, how, judge.hits, n, late])
+	print("   " + judge.review().replace("\n", " |"))
 	DirAccess.remove_absolute(Settings.path)
 	quit(0 if ok else 1)
 

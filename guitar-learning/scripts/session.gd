@@ -7,6 +7,7 @@ extends Node
 
 var entries: Array[Dictionary] = []     # from SongLibrary.scan()
 var current := 0                        # index of the loaded song
+var level := Chart.LEVELS.size() - 1    # difficulty, index into Chart.LEVELS
 var tuner := false
 var message := ""                       # last problem or result, shown on the HUD
 
@@ -18,6 +19,7 @@ func _ready() -> void:
 ## Scan for songs and load the one from last time.
 func open() -> void:
 	entries = SongLibrary.scan()
+	level = clampi(Settings.read("level", level), 0, Chart.LEVELS.size() - 1)
 	var last: String = Settings.read("last_song", "")
 	for i in entries.size():
 		if entries[i].id == last and load_song(i):
@@ -35,13 +37,25 @@ func load_song(i: int) -> bool:
 		return false
 	current = i
 	message = ""
-	hw.load_chart(chart)
+	hw.load_chart(chart.thinned(level))
 	Settings.write("last_song", entries[i].id)
 	return true
 
 
+## Next difficulty (wraps round). Reloads the song.
+func next_level() -> void:
+	level = (level + 1) % Chart.LEVELS.size()
+	Settings.write("level", level)
+	load_song(current)
+
+
+func _best_key() -> String:
+	var key: String = "best " + entries[current].id
+	return key if level == Chart.LEVELS.size() - 1 else "%s %s" % [key, Chart.LEVELS[level]]
+
+
 func best() -> float:
-	return Settings.read("best " + entries[current].id, 0.0) if not entries.is_empty() else 0.0
+	return Settings.read(_best_key(), 0.0) if not entries.is_empty() else 0.0
 
 
 func is_playing() -> bool:
@@ -53,10 +67,11 @@ func _on_completed() -> void:
 		message = "Finished (nothing was judged)"
 		return
 	message = "Finished: %.0f%%, best streak %d" % [judge.accuracy(), judge.best_streak]
+	message += "\n" + judge.review()
 	var weak := judge.weakest_section()
 	if not weak.is_empty() and hw.section < 0 and hw.chart.sections.size() > 1:
 		message += "\nPractise next: %s (%.0f%%)" % [weak.name, weak.accuracy]
 	# Only a full run at full speed counts as a score.
 	if hw.section < 0 and hw.tempo >= 1.0 and not judge.autoplay and judge.accuracy() > best():
-		Settings.write("best " + entries[current].id, judge.accuracy())
+		Settings.write(_best_key(), judge.accuracy())
 		message += "\nNew best!"

@@ -9,19 +9,37 @@ extends CanvasLayer
 @export var matcher: NeckMatcher
 @export var follower: NeckFollower
 @onready var _label: Label = $Label
-@onready var _songs: Label = $Songs
 
 const KEYS := """[Space] play/pause   [R] restart   [Esc] quit
-[Up/Down] pick song   [Enter] load
-[- / =] tempo   [, / .] section   [L] loop
-[T] tuner   [F] flip strings   [A] autoplay   [I] next input device
+[Up/Down] pick song   [Enter] play it
+[- / =] speed   [, / .] section   [L] loop
+[M] metronome   [D] difficulty   [T] tuner
+[F] flip strings   [A] autoplay   [I] next input
 [ [ / ] ] latency   [C] set latency from my timing"""
 const LIST_ROWS := 14
+const XR_TEXT_INTERVAL := 0.1           # s; rebuilding 3D text every frame costs too much on a Quest
 
 var _cursor := 0                        # highlighted row in the song list
+var _menu: FlatMenu
+var _next_text := 0
 
 @onready var hw: Highway = session.hw
 @onready var judge: NoteJudge = session.judge
+
+
+## Monitor only: called by main.gd when there's no headset.
+func show_menu() -> void:
+	_menu = FlatMenu.new()
+	_menu.session = session
+	add_child(_menu)
+	_menu.fill()
+	_cursor = session.current
+	hw.chart_changed.connect(_on_chart_changed)
+
+
+func _on_chart_changed() -> void:
+	_cursor = session.current
+	_menu.highlight(_cursor)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -65,6 +83,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			hw.set_layout(hw.scale_length, hw.string_spacing, not hw.low_string_on_top)
 			if visible:                 # in XR the placement file remembers it
 				Settings.write("flat_low_string_on_top", hw.low_string_on_top)
+		KEY_M:
+			hw.set_metronome(not hw.metronome)
+		KEY_D:
+			session.next_level()
 		KEY_T:
 			session.tuner = not session.tuner
 		KEY_A:
@@ -80,9 +102,15 @@ func _unhandled_input(event: InputEvent) -> void:
 func _move_cursor(step: int) -> void:
 	hw.pause()
 	_cursor = clampi(_cursor + step, 0, session.entries.size() - 1)
+	if _menu:
+		_menu.highlight(_cursor)
 
 
 func _process(_dt: float) -> void:
+	if not visible:
+		if Time.get_ticks_msec() < _next_text:
+			return
+		_next_text = Time.get_ticks_msec() + int(XR_TEXT_INTERVAL * 1000.0)
 	var lines := PackedStringArray()
 	if session.tuner:
 		lines.append(_tuner_text())
@@ -92,12 +120,8 @@ func _process(_dt: float) -> void:
 		_stopped_text(lines)
 
 	if visible:
-		_songs.visible = not session.is_playing()
-		if _songs.visible:
+		if not session.is_playing():
 			lines.append("\n" + KEYS)
-			_songs.text = _song_list()
-		else:
-			_cursor = session.current
 		_label.text = "\n".join(lines)
 	else:
 		var prompt := matcher.prompt()
@@ -112,8 +136,9 @@ func _playing_text(lines: PackedStringArray) -> void:
 	if judge.input == null:
 		lines.append("NO AUDIO INPUT - autoplay only")
 	var g := judge.next_group()
-	lines.append("next: %s" % (_group_text(g) if not g.is_empty() else "-"))
+	lines.append("next: %s" % (hw.describe(g) if not g.is_empty() else "-"))
 	lines.append("%.0f%%   streak %d   hits %d   misses %d" % [judge.accuracy(), judge.streak, judge.hits, judge.misses])
+	lines.append(judge.last_verdict)
 	var extras := PackedStringArray()
 	if hw.tempo != 1.0:
 		extras.append("%.0f%% speed" % (hw.tempo * 100.0))
@@ -131,7 +156,7 @@ func _stopped_text(lines: PackedStringArray) -> void:
 	lines.append(hw.chart.name_line())
 	lines.append("tuning: %s%s   best: %.0f%%" % [hw.chart.tuning_name(),
 		" %+.0f cents" % hw.chart.cents if absf(hw.chart.cents) >= 1.0 else "", session.best()])
-	lines.append("%s   speed %.0f%%   loop %s%s" % [hw.section_name(), hw.tempo * 100.0,
+	lines.append("%s   %s   speed %.0f%%   loop %s%s" % [Chart.LEVELS[session.level], hw.section_name(), hw.tempo * 100.0,
 		"on" if hw.loop else "off", "   AUTOPLAY" if judge.autoplay else ""])
 	if hw.paused:
 		lines.append("PAUSED   %.0f%%   hits %d   misses %d" % [judge.accuracy(), judge.hits, judge.misses])
@@ -139,7 +164,7 @@ func _stopped_text(lines: PackedStringArray) -> void:
 		lines.append("\n" + session.message)
 	lines.append("")
 	if judge.input == null:
-		lines.append("NO AUDIO INPUT (extension not built or device failed, see Output)")
+		lines.append("NO AUDIO INPUT (no microphone permission, or the device failed)")
 	else:
 		lines.append("input: %s  %s" % [judge.input.device_name(), _level_bar()])
 		lines.append("heard: %s" % _heard())
@@ -169,16 +194,6 @@ func _tuner_text() -> String:
 		title, open.size() - s, Chart.midi_name(open[s]), off, advice, dial]
 
 
-func _group_text(g: Dictionary) -> String:
-	if g.name != "":
-		return g.name
-	var parts := PackedStringArray()
-	for i in g.notes:
-		var n := hw.notes[i]
-		parts.append("%s string %d fret %d" % [Chart.midi_name(n.midi), hw.string_count - n.string, n.fret])
-	return " + ".join(parts) if parts.size() < 3 else "%d strings" % parts.size()
-
-
 func _heard() -> String:
 	var midi := judge.detected_midi()
 	if midi < 0.0:
@@ -200,12 +215,3 @@ func _level_bar() -> String:
 
 func _bar_position(level: float) -> int:
 	return clampi(roundi((linear_to_db(maxf(level, 0.00001)) + 70.0) / 2.0), 0, 35)
-
-
-func _song_list() -> String:
-	var n := session.entries.size()
-	var from := clampi(_cursor - LIST_ROWS / 2, 0, maxi(0, n - LIST_ROWS))
-	var rows := PackedStringArray(["SONGS  %d/%d" % [_cursor + 1, n]])
-	for i in range(from, mini(from + LIST_ROWS, n)):
-		rows.append("%s %s" % [">" if i == _cursor else "  ", session.entries[i].name.left(48)])
-	return "\n".join(rows)

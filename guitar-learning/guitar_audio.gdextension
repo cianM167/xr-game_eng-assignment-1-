@@ -6,4 +6,5 @@ reloadable = true
 [libraries]
 linux.debug.x86_64 = "res://bin/libguitar_audio.so"
 linux.release.x86_64 = "res://bin/libguitar_audio.so"
-# android.arm64 = "res://bin/arm64/libguitar_audio.so"   # Quest, later (cargo-ndk)
+android.debug.arm64 = "res://bin/arm64/libguitar_audio.so"
+android.release.arm64 = "res://bin/arm64/libguitar_audio.so"

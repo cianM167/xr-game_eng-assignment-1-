@@ -64,7 +64,7 @@ func _use_flat_layout() -> void:
 	hw.set_layout(FLAT_SCALE_LENGTH, 0.06, Settings.read("flat_low_string_on_top", hw.low_string_on_top))
 	$Camera3D.current = true
 	_set_xr_nodes(false)
-	hw.start()
+	$HUD.show_menu()
 
 
 ## Keep the floating text centred above the board whatever size it is.

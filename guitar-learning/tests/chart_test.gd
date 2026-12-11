@@ -40,6 +40,14 @@ func _initialize() -> void:
 	for i in Chart.EXERCISES.size():
 		check("exercise '%s'" % Chart.EXERCISES[i], Chart.exercise(i).groups.size() > 10)
 
+	var full := Chart.exercise(2)       # quarter notes, then eighths
+	var easy := full.thinned(0)
+	check("easy keeps about the on-beat notes", easy.groups.size() < full.groups.size() and easy.groups.size() >= full.groups.size() / 2)
+	check("easy leaves room between notes", range(1, easy.groups.size()).all(func(i): return easy.groups[i].t - easy.groups[i - 1].t >= 0.49))
+	check("easy chords have 2 strings", Chart.exercise(1).thinned(0).groups.all(func(g): return g.notes.size() == 2))
+	check("full level is untouched", full.thinned(2) == full)
+	check("thinned song keeps tuning, audio, sections", lead.thinned(0).open_strings == lead.open_strings and lead.thinned(0).audio_path == lead.audio_path and lead.thinned(0).sections.size() == 2)
+
 	# Now in the real scene.
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
@@ -47,6 +55,8 @@ func _initialize() -> void:
 	var hw: Highway = main.get_node("Highway")
 	var judge: NoteJudge = main.get_node("Highway/Judge")
 	var session: Session = main.get_node("Session")
+	hw.load_chart(Chart.exercise(0))
+	await _check_clicks(hw)
 	judge.autoplay = true
 	check("load bass: 4 rows", session.load_song(names.find("Nobody - Made Up (bass)")) and hw.string_count == 4)
 	check("broken song refused, old one kept", not session.load_song(names.find("Nobody - Made Up (rhythm)")) and hw.chart.is_bass and session.message != "")
@@ -90,6 +100,33 @@ func _initialize() -> void:
 	DirAccess.remove_absolute(Settings.path)
 	print("RESULT %s (%d failed)" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(failures)
+
+
+## Record what the player puts out and see whether the clicks are where the clock says they are.
+func _check_clicks(hw: Highway) -> void:
+	var tap := AudioEffectCapture.new()
+	tap.buffer_length = 6.0
+	var bus := AudioServer.get_bus_index("Song")
+	AudioServer.add_bus_effect(bus, tap)
+	for on: bool in [true, false]:
+		hw.set_metronome(on)
+		hw.start()
+		await _until(func(): return hw.song_time() > 0.5, 5.0)
+		tap.clear_buffer()
+		await _wait(2.2)
+		var heard := tap.get_buffer(tap.get_frames_available())
+		var end := hw.player.get_playback_position()
+		var clicks: Array[float] = []
+		for i in heard.size():
+			var t := end - (heard.size() - i) / AudioServer.get_mix_rate()
+			if absf(heard[i].x) > 0.05 and (clicks.is_empty() or t - clicks[-1] > 0.2):
+				clicks.append(t)
+		if on:
+			check("metronome on the beat %s" % str(clicks), clicks.size() == 2 and clicks.all(func(t): return absf(t - roundf(t)) < 0.03))
+		else:
+			check("metronome off is silent", clicks.is_empty())
+	hw.set_metronome(true)
+	AudioServer.remove_bus_effect(bus, AudioServer.get_bus_effect_count(bus) - 1)
 
 
 func _clock_rate(hw: Highway) -> float:

@@ -43,6 +43,9 @@ var tempo := 1.0
 var section := -1                       # index into chart.sections, -1 = whole song
 var loop := false
 
+var metronome := true
+
+var _click_index := -1
 var _position := 0.0                    # song time while stopped or paused
 var _anchor_song := 0.0                 # wall clock: song time at _anchor_usec
 var _anchor_usec := 0
@@ -109,7 +112,7 @@ func load_chart(c: Chart) -> void:
 	section = -1
 	_position = 0.0
 	_use(c)
-	player.stream = AudioStreamOggVorbis.load_from_file(c.audio_path) if c.audio_path != "" else null
+	_make_stream()
 	chart_changed.emit()
 	layout_changed.emit()               # string count may differ
 	jumped.emit()
@@ -120,6 +123,39 @@ func _use(c: Chart) -> void:
 	notes = c.notes
 	string_count = c.open_strings.size()
 	_reset_results()
+
+
+## Song and metronome as one stream, so they share one clock.
+func _make_stream() -> void:
+	var parts: Array[AudioStream] = []
+	var song: AudioStream = AudioStreamOggVorbis.load_from_file(chart.audio_path) if chart.audio_path != "" else null
+	if song:
+		parts.append(song)
+	var clicks := chart.click_track()
+	if clicks:
+		parts.append(clicks)
+	player.stream = null
+	if parts.is_empty():
+		return
+	var both := AudioStreamSynchronized.new()
+	both.stream_count = parts.size()
+	for i in parts.size():
+		both.set_sync_stream(i, parts[i])
+	player.stream = both
+	_click_index = parts.size() - 1 if clicks else -1
+	set_metronome(Settings.read(_metronome_key(), song == null))
+
+
+func set_metronome(on: bool) -> void:
+	metronome = on
+	Settings.write(_metronome_key(), on)
+	if player.stream and _click_index >= 0:
+		player.stream.set_sync_stream_volume(_click_index, 0.0 if on else -80.0)
+
+
+## Remembered separately: you usually want clicks in an exercise but not over a song.
+func _metronome_key() -> String:
+	return "metronome_song" if chart.audio_path != "" else "metronome_exercise"
 
 
 ## Play the song, or just the chosen section, from its start.
@@ -167,6 +203,17 @@ func change_section(step: int) -> void:
 	_reset_results()
 	_position = region().x
 	jumped.emit()
+
+
+## A note or chord in words.
+func describe(g: Dictionary) -> String:
+	if g.name != "":
+		return g.name
+	var parts := PackedStringArray()
+	for i in g.notes:
+		var n := notes[i]
+		parts.append("%s string %d fret %d" % [Chart.midi_name(n.midi), string_count - n.string, n.fret])
+	return " + ".join(parts) if parts.size() < 3 else "%d strings" % parts.size()
 
 
 func section_name() -> String:

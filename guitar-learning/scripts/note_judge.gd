@@ -19,7 +19,9 @@ signal judged(index: int, hit: bool)    # per note (a chord emits one per string
 const CHORD_PASS := 0.8                 # chord_match needed; checked against real chord shapes in analysis.rs
 const CHORD_WAIT := 0.06                # s after the strum before checking: until then it's mostly the old sound
 const SINGLE_PASS := 0.93               # same, for a single note the pitch detector can't make out
+const ON_TIME := 0.05                   # s off the beat that still counts as "on time"
 const TIMING_SAMPLES := 24
+const MIC_PERMISSION := "android.permission.RECORD_AUDIO"
 const NEVER := -1.0e9
 
 @onready var hw: Highway = get_parent()
@@ -31,12 +33,16 @@ var misses := 0
 var streak := 0
 var best_streak := 0
 
+var verdicts: Array[Dictionary] = []    # this attempt, see _judge()
+var last_verdict := ""                  # e.g. "late 60 ms", "heard F3"
+
 var _first := 0                         # first group not yet judged
 var _onsets := 0
 var _struck := NEVER                    # song time of the last pluck or pitch change
 var _used := NEVER                      # ...and of the one that scored the last hit
 var _plucked := false                   # _struck was a real pluck, so its timing is exact
 var _last_pitch := -1
+var _heard := -1                        # pitch that followed the last pluck, -1 = none yet
 var _offsets: Array[float] = []         # recent timing errors, real seconds, + = late
 
 
@@ -50,8 +56,27 @@ func _ready() -> void:
 	if not ClassDB.class_exists("AudioInput"):
 		push_warning("AudioInput extension not loaded: run rust/build.sh")
 		return
+	if OS.get_name() == "Android" and not MIC_PERMISSION in OS.get_granted_permissions():
+		# The headset shows its own dialog; the answer arrives later.
+		get_tree().on_request_permissions_result.connect(_on_permission)
+		OS.request_permission(MIC_PERMISSION)
+		return
+	_open_input()
+
+
+func _on_permission(permission: String, granted: bool) -> void:
+	if permission != MIC_PERMISSION or input:
+		return
+	if granted:
+		_open_input()
+	else:
+		push_warning("No microphone permission: notes can't be checked")
+
+
+func _open_input() -> void:
 	input = ClassDB.instantiate("AudioInput")
 	add_child(input)
+	input.low_range = hw.chart.is_bass
 	# The saved device may be unplugged: fall back to the system default.
 	var saved: String = Settings.read("input_device", "")
 	if not ((saved != "" and input.start(saved)) or input.start("")):
@@ -146,6 +171,8 @@ func _reset() -> void:
 	misses = 0
 	streak = 0
 	best_streak = 0
+	verdicts.clear()
+	last_verdict = ""
 
 
 func _on_jumped() -> void:
@@ -191,12 +218,14 @@ func _process(_dt: float) -> void:
 		if g.midi.size() > 1 and now - _struck < CHORD_WAIT * hw.tempo:
 			continue
 		if _was_struck(g) and _sounds_like(g):
+			var offset := NAN
 			if _plucked and not g.legato:
-				_offsets.append((_struck - g.t) / hw.tempo)
+				offset = (_struck - g.t) / hw.tempo
+				_offsets.append(offset)
 				if _offsets.size() > TIMING_SAMPLES:
 					_offsets.pop_front()
 			_used = _struck
-			_judge(g, true)
+			_judge(g, true, offset)
 			break                       # one pluck hits one note (or chord)
 
 
@@ -209,12 +238,18 @@ func _listen(now: float) -> void:
 		_struck = now - input.onset_age() * hw.tempo
 		_plucked = true
 		_last_pitch = roundi(midi) if midi >= 0.0 else -1
+		_heard = -1
 	elif midi >= 0.0 and roundi(midi) != _last_pitch:
 		# Soft attack with no clear pluck. Right after a pluck it's just the pitch settling.
 		if _last_pitch >= 0 and now - _struck > 0.1 * hw.tempo:
 			_struck = now
 			_plucked = false
 		_last_pitch = roundi(midi)
+
+
+	# The pitch right at the pluck is still the old note; believe it a moment later.
+	if _heard < 0 and midi >= 0.0 and now - _struck > 0.06 * hw.tempo:
+		_heard = roundi(midi)
 
 
 func _was_struck(g: Dictionary) -> bool:
@@ -242,14 +277,45 @@ func _matches(midi: float, expected: int) -> bool:
 	return absf(d) * 100.0 <= cents_tolerance
 
 
-func _judge(g: Dictionary, hit: bool) -> void:
+## `offset` = how late the pluck was in real seconds, NAN if not known (slides, hammer-ons).
+func _judge(g: Dictionary, hit: bool, offset := NAN) -> void:
+	var kind := "good"
 	if hit:
 		hits += 1
 		streak += 1
 		best_streak = maxi(best_streak, streak)
+		if absf(offset) > ON_TIME:      # false for NAN
+			kind = "late" if offset > 0.0 else "early"
+		last_verdict = kind if kind == "good" else "%s %d ms" % [kind, roundi(absf(offset) * 1000.0)]
 	else:
 		misses += 1
 		streak = 0
+		# Something was plucked around that time, so it was the wrong thing. Otherwise: nothing.
+		kind = "wrong" if _struck > _used and _struck >= g.t - early * hw.tempo else "silent"
+		last_verdict = "missed"
+		if kind == "wrong":
+			_used = _struck             # that pluck is spent, don't blame it for the next miss too
+			last_verdict = "wrong chord" if g.midi.size() > 1 else \
+				("heard " + Chart.midi_name(_heard) if _heard >= 0 else "wrong note")
+	verdicts.append({"group": g, "kind": kind})
 	for i in g.notes:
 		hw.results[i] = Highway.HIT if hit else Highway.MISS
 		judged.emit(i, hit)
+
+
+## What went wrong in this attempt, a few lines of text.
+func review() -> String:
+	var count := {"good": 0, "early": 0, "late": 0, "wrong": 0, "silent": 0}
+	var trouble := {}                   # what -> times missed
+	for v in verdicts:
+		count[v.kind] += 1
+		if v.kind == "wrong" or v.kind == "silent":
+			var what := hw.describe(v.group)
+			trouble[what] = trouble.get(what, 0) + 1
+	var text := "on time %d   early %d   late %d   wrong note %d   not heard %d" % [
+		count.good, count.early, count.late, count.wrong, count.silent]
+	var worst := trouble.keys()
+	worst.sort_custom(func(a, b): return trouble[a] > trouble[b])
+	for what: String in worst.slice(0, 3):
+		text += "\n  missed %dx: %s" % [trouble[what], what]
+	return text

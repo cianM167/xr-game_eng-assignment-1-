@@ -6,7 +6,16 @@ class_name SongLibrary
 const PLAYABLE := [["LeadGuitar", 0], ["RhythmGuitar", 1], ["BassGuitar", 2]]
 const MAX_DEPTH := 3                    # songs/artist/song at most
 
-static var root := "user://songs"
+static var root := _default_root()
+
+
+## On the headset user:// is private to the app. This folder is the app's too, but a PC can reach
+## it over USB:  adb push MySong /sdcard/Android/data/<package>/files/songs/
+static func _default_root() -> String:
+	if OS.get_name() != "Android":
+		return "user://songs"
+	var package := OS.get_user_data_dir().trim_suffix("/files").get_file()
+	return "/sdcard/Android/data/%s/files/songs" % package
 
 
 ## [{id, name, load: Callable -> Chart}], songs first. `id` is stable, used for saving scores.

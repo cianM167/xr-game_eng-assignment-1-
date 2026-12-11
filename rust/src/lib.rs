@@ -1,6 +1,8 @@
 use godot::prelude::*;
 
 mod analysis;
+#[cfg_attr(target_os = "android", path = "capture_android.rs")]
+mod capture;
 mod input;
 
 struct GuitarAudio;

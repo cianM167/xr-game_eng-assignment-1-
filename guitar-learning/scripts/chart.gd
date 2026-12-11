@@ -224,6 +224,93 @@ static func from_simple(path: String, audio: String) -> Chart:
 	return c
 
 
+# --- Difficulty --------------------------------------------------------------------------------
+
+const LEVELS := ["Easy", "Medium", "Full"]
+const LEVEL_GAP := [0.6, 0.25]          # s between notes kept, at least
+const LEVEL_STRINGS := [2, 3]           # strings kept of a chord, lowest first
+
+
+## Easier version with fewer notes. Keeps the ones on the beat, since those carry the tune.
+func thinned(level: int) -> Chart:
+	if level >= LEVELS.size() - 1:
+		return self
+	var order := range(groups.size())
+	var beat_times := PackedFloat64Array()
+	for b in beats:
+		beat_times.append(b.t)
+	var weight := PackedInt32Array()
+	for g in groups:
+		weight.append(_beat_weight(g.t, beat_times) - (1 if g.legato else 0))
+	order.sort_custom(func(a, b): return weight[a] > weight[b] if weight[a] != weight[b] else a < b)
+	var kept := PackedFloat64Array()    # sorted times
+	var keep := {}
+	for i: int in order:
+		var t: float = groups[i].t
+		var at := kept.bsearch(t)
+		if (at > 0 and t - kept[at - 1] < LEVEL_GAP[level] - CHORD_EPS) \
+				or (at < kept.size() and kept[at] - t < LEVEL_GAP[level] - CHORD_EPS):
+			continue
+		kept.insert(at, t)
+		var strings := Array(groups[i].notes)
+		strings.sort_custom(func(a, b): return notes[a].string < notes[b].string)
+		for n in strings.slice(0, LEVEL_STRINGS[level]):
+			keep[n] = true
+
+	var c := Chart.new()
+	for field in ["title", "artist", "part", "audio_path", "is_bass", "open_strings", "cents", "beats", "sections"]:
+		c.set(field, get(field))
+	var sounding := {}                  # string -> was its last struck note kept?
+	for i in notes.size():
+		if not notes[i].cont:
+			sounding[notes[i].string] = keep.has(i)
+		if sounding.get(notes[i].string, false):
+			var n := notes[i].duplicate()
+			n.legato = false            # the note it was hammered from may be gone
+			c.notes.append(n)
+	c.finish()
+	return c
+
+
+## 3 = start of a measure, 2 = on a beat, 1 = halfway between beats, 0 = anywhere else.
+func _beat_weight(t: float, beat_times: PackedFloat64Array) -> int:
+	var at := beat_times.bsearch(t)
+	for i in [at - 1, at]:
+		if i >= 0 and i < beats.size() and absf(beats[i].t - t) < 0.03:
+			return 3 if beats[i].measure else 2
+	if at > 0 and at < beats.size() and absf((beats[at - 1].t + beats[at].t) * 0.5 - t) < 0.03:
+		return 1
+	return 0
+
+
+# --- Metronome ---------------------------------------------------------------------------------
+
+const CLICK_RATE := 22050
+const CLICK_SECONDS := 0.03
+
+
+## Clicks on every beat as one long sound. Played together with the song by the same player, so it
+## can't drift, and it slows down with it.
+func click_track() -> AudioStreamWAV:
+	if beats.is_empty():
+		return null
+	var data := PackedByteArray()
+	data.resize(int((maxf(beats[-1].t, 0.0) + 0.5) * CLICK_RATE) * 2)
+	for b in beats:
+		if b.t < 0.0:
+			continue
+		var first := int(b.t * CLICK_RATE)
+		var hz := 1760.0 if b.measure else 1175.0
+		for i in int(CLICK_SECONDS * CLICK_RATE):
+			var fade := 1.0 - i / (CLICK_SECONDS * CLICK_RATE)
+			data.encode_s16((first + i) * 2, int(sin(TAU * hz * i / CLICK_RATE) * fade * fade * 12000.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = CLICK_RATE
+	wav.data = data
+	return wav
+
+
 # --- Built-in exercises ------------------------------------------------------------------------
 
 const EXERCISES := ["Pentatonic walk", "Open chords", "Same note, steady picking", "Slides and held notes"]
@@ -274,9 +361,9 @@ static func exercise(which: int) -> Chart:
 				c.add_note(t + 4.5, 3, 5, 0.4, {"hand": 5, "legato": true, "mark": "P"})
 				c.add_note(t + 5.0, 2, 7, 2.5, {"hand": 5})
 				t += 8.0
-	var i := 0
+	var i := -3                         # three beats of count-in
 	while 3.0 + i < t + 2.0:            # 60 BPM, 4/4
-		c.beats.append({"t": 3.0 + i, "measure": i % 4 == 0})
+		c.beats.append({"t": 3.0 + i, "measure": posmod(i, 4) == 0})
 		i += 1
 	c.finish()
 	return c

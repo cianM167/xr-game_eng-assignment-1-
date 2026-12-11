@@ -31,7 +31,7 @@ const ONSET_GAP_SECS: f32 = 0.07;
 const NOISE_BLOCK_HOPS: u32 = 24;
 const NOISE_RISE: f32 = 1.009;
 const GATE_OVER_NOISE: f32 = 3.0;
-const GATE_MIN: f32 = 0.0005;
+const GATE_MIN: f32 = 0.0002;
 
 const CHROMA_MIN_HZ: f32 = 70.0;
 const CHROMA_MAX_HZ: f32 = 2000.0;

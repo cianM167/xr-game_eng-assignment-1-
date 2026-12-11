@@ -34,6 +34,9 @@ func _ready() -> void:
 	_add(0, 6, func(): hw.loop = not hw.loop, func(): return "Loop: " + _on(hw.loop))
 	_add(0, 7, func(): session.tuner = not session.tuner, func(): return "Tuner: " + _on(session.tuner))
 
+	_add(0, 8, func(): hw.set_metronome(not hw.metronome), func(): return "Metronome: " + _on(hw.metronome))
+	_add(0, 9, session.next_level, func(): return "Level: " + Chart.LEVELS[session.level])
+
 	match_neck = _add(1, 0, _toggle_match, func(): return "Cancel" if _matching() else "Match neck")
 	_add(1, 1, _toggle_follow, func(): return "Follow guitar: " + _on(follower.enabled))
 	move = _add(1, 2, func(): placer.moving = not placer.moving, func(): return "Move: ON (pinch)" if placer.moving else "Move: off")
