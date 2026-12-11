@@ -80,6 +80,12 @@ func pointing() -> bool:
 		and _straightness(XRHandTracker.HAND_JOINT_MIDDLE_FINGER_PHALANX_PROXIMAL) < 0.8
 
 
+## All fingers stretched out: not holding anything.
+func open() -> bool:
+	return tracked and [XRHandTracker.HAND_JOINT_INDEX_FINGER_PHALANX_PROXIMAL, XRHandTracker.HAND_JOINT_MIDDLE_FINGER_PHALANX_PROXIMAL,
+		XRHandTracker.HAND_JOINT_RING_FINGER_PHALANX_PROXIMAL].all(func(j): return _straightness(j) > 0.96)
+
+
 ## Knuckle to tip, as a fraction of the finger's length: 1 = straight.
 func _straightness(knuckle: int) -> float:
 	var length := 0.0

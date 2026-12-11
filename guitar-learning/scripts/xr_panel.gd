@@ -6,6 +6,7 @@ extends Node3D
 @export var placer: HighwayPlacer
 @export var matcher: NeckMatcher
 @export var follower: NeckFollower
+@export var menu: RoomMenu
 @export var camera: XRCamera3D
 @export var left: XRHand
 @export var right: XRHand
@@ -40,7 +41,7 @@ func _ready() -> void:
 	match_neck = _add(1, 0, _toggle_match, func(): return "Cancel" if _matching() else "Match neck")
 	_add(1, 1, _toggle_follow, func(): return "Follow guitar: " + _on(follower.enabled))
 	move = _add(1, 2, func(): placer.moving = not placer.moving, func(): return "Move: ON (pinch)" if placer.moving else "Move: off")
-	_add(1, 3, func(): placer.reset(camera.global_transform), func(): return "Reset position")
+	_add(1, 3, _reset_position, func(): return "Reset position")
 	_add(1, 4, _flip_strings, func(): return "Low string: " + ("top" if hw.low_string_on_top else "bottom"))
 	autoplay = _add(1, 5, func(): judge.autoplay = not judge.autoplay, func(): return "Autoplay: " + _on(judge.autoplay))
 	_add(1, 6, judge.auto_latency, func(): return "Latency from playing")
@@ -77,6 +78,11 @@ func _toggle_match() -> void:
 
 func _on_measured(nut: Vector3, twelfth: Vector3) -> void:
 	matcher.error = placer.match_neck(nut, twelfth, camera.global_transform)
+
+
+func _reset_position() -> void:
+	placer.reset(camera.global_transform)
+	menu.place(camera.global_transform)
 
 
 func _toggle_follow() -> void:

@@ -10,6 +10,7 @@ const FLAT_SPEED := 1.5                 # m/s; slower = notes closer together bu
 @onready var hw: Highway = $Highway
 @onready var session: Session = $Session
 @onready var placer: HighwayPlacer = $Placer
+@onready var menu: RoomMenu = $Menu
 @onready var camera: XRCamera3D = $XROrigin3D/XRCamera3D
 @onready var hands: Array[XRHand] = [$XROrigin3D/LeftHand, $XROrigin3D/RightHand]
 
@@ -54,7 +55,9 @@ func _process(_dt: float) -> void:
 		if pose and pose.has_tracking_data:
 			_needs_placing = false
 			placer.restore(camera.global_transform)
+			menu.place(camera.global_transform)
 			hw.visible = true
+			menu.visible = true
 
 
 ## Separate from _ready so tests can switch to the XR layout without a headset.
@@ -65,6 +68,7 @@ func use_xr_layout(passthrough: bool) -> void:
 	for h in hands:
 		h.tips_only = passthrough
 	hw.visible = false
+	menu.visible = false
 	_needs_placing = true
 	# The song waits for the Play button, so there's time to pick up the guitar.
 
@@ -77,14 +81,14 @@ func _use_flat_layout() -> void:
 	$HUD.show_menu()
 
 
-## Keep the floating text centred above the board whatever size it is.
+## Keep the floating text centred above the panels whatever size the board is.
 func _place_readout() -> void:
 	var top := (hw.string_count - 1) * hw.string_spacing
-	$Highway/Readout.position = Vector3(hw.width() * 0.5, top + 0.25, -0.5)
+	$Menu/Readout.position = Vector3(hw.width() * 0.5, top + 0.25, -0.5)
 
 
 func _set_xr_nodes(on: bool) -> void:
-	for n: Node3D in [$XROrigin3D, $Highway/Panel, $Highway/SongPanel, $Highway/Readout]:
+	for n: Node3D in [$XROrigin3D, $Menu]:
 		n.visible = on
 		n.process_mode = PROCESS_MODE_INHERIT if on else PROCESS_MODE_DISABLED
 

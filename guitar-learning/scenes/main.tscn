@@ -1,5 +1,6 @@
 [gd_scene load_steps=22 format=3]
 
+[ext_resource type="Script" path="res://scripts/room_menu.gd" id="21_menu"]
 [ext_resource type="Script" path="res://scripts/neck_guide.gd" id="20_guide"]
 [ext_resource type="Script" path="res://scripts/highway.gd" id="1_hw"]
 [ext_resource type="Script" path="res://scripts/highway_frame.gd" id="2_fr"]
@@ -82,7 +83,14 @@ script = ExtResource("5_fl")
 [node name="Labels" type="Node3D" parent="Highway"]
 script = ExtResource("17_lab")
 
-[node name="SongPanel" type="Node3D" parent="Highway" node_paths=PackedStringArray("session", "matcher", "left", "right")]
+[node name="Menu" type="Node3D" parent="." node_paths=PackedStringArray("hw", "camera", "matcher", "session")]
+script = ExtResource("21_menu")
+hw = NodePath("../Highway")
+camera = NodePath("../XROrigin3D/XRCamera3D")
+matcher = NodePath("../NeckMatcher")
+session = NodePath("../Session")
+
+[node name="SongPanel" type="Node3D" parent="Menu" node_paths=PackedStringArray("session", "matcher", "left", "right")]
 transform = Transform3D(0.906308, 0, -0.422618, 0, 1, 0, 0.422618, 0, 0.906308, 0.67, 0.38, 0.05)
 script = ExtResource("15_songs")
 session = NodePath("../../Session")
@@ -90,18 +98,19 @@ matcher = NodePath("../../NeckMatcher")
 left = NodePath("../../XROrigin3D/LeftHand")
 right = NodePath("../../XROrigin3D/RightHand")
 
-[node name="Panel" type="Node3D" parent="Highway" node_paths=PackedStringArray("session", "placer", "matcher", "follower", "camera", "left", "right")]
+[node name="Panel" type="Node3D" parent="Menu" node_paths=PackedStringArray("session", "placer", "matcher", "follower", "menu", "camera", "left", "right")]
 transform = Transform3D(0.906308, 0, 0.422618, 0, 1, 0, -0.422618, 0, 0.906308, -0.13, 0.38, 0.05)
 script = ExtResource("11_panel")
 session = NodePath("../../Session")
 placer = NodePath("../../Placer")
 matcher = NodePath("../../NeckMatcher")
 follower = NodePath("../../NeckFollower")
+menu = NodePath("..")
 camera = NodePath("../../XROrigin3D/XRCamera3D")
 left = NodePath("../../XROrigin3D/LeftHand")
 right = NodePath("../../XROrigin3D/RightHand")
 
-[node name="Readout" type="Label3D" parent="Highway"]
+[node name="Readout" type="Label3D" parent="Menu"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.243, 0.5, -0.5)
 pixel_size = 0.0008
 billboard = 1
@@ -145,7 +154,7 @@ strumming = NodePath("../XROrigin3D/RightHand")
 [node name="HUD" type="CanvasLayer" parent="." node_paths=PackedStringArray("session", "readout", "left", "right", "matcher", "follower")]
 script = ExtResource("7_hud")
 session = NodePath("../Session")
-readout = NodePath("../Highway/Readout")
+readout = NodePath("../Menu/Readout")
 matcher = NodePath("../NeckMatcher")
 follower = NodePath("../NeckFollower")
 left = NodePath("../XROrigin3D/LeftHand")

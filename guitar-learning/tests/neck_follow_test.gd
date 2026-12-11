@@ -15,6 +15,8 @@ var l := XRHandTracker.new()
 var r := XRHandTracker.new()
 var rng := RandomNumberGenerator.new()
 var time := 0.0
+var open_hand := false
+var _shake := Vector3.ZERO
 var hw: Highway
 var follower: NeckFollower
 
@@ -42,7 +44,7 @@ func _initialize() -> void:
 
 	_match(placer, rest)
 	await _play(1.5, func(_t): return rest)
-	check("learned both hands", follower.neck.learned and follower.body.learned)
+	check("follows straight after the match", follower.holding)
 	var still := await _play(10.0, func(_t): return rest)
 	_report("still guitar, hand moving on neck", still)
 	check("stays put when the guitar does", still.mean < 0.015 and still.worst < 0.03)
@@ -54,6 +56,30 @@ func _initialize() -> void:
 	await _scenario(placer, "player leans: guitar shifts 8 cm", func(t):
 		return _guitar(0.0, 0.0, Vector3(0, -0.03, -0.08) * smoothstep(0.0, 3.0, t)))
 
+	await _scenario(placer, "quick: neck swung 20 deg in 0.4 s", func(t):
+		return _guitar(0.0, deg_to_rad(20) * smoothstep(1.0, 1.4, t), Vector3.ZERO))
+	await _scenario(placer, "steep neck (49 deg), swaying", func(t):
+		return _guitar(deg_to_rad(8) * sin(t * 1.5), deg_to_rad(37.0 + 6.0 * sin(t)), Vector3.ZERO), deg_to_rad(37))
+
+	# Neck moved well away before the fretting hand ever touched it.
+	_match(placer, rest, false)
+	for i in 72:
+		_hands(rest, Vector3(0, -0.6, 0.2))
+		await process_frame
+	var away := _guitar(0.0, deg_to_rad(25), Vector3(0, 0.03, 0))
+	await _play(3.0, func(_t): return away)
+	check("takes hold of a neck that moved 20+ cm", follower.holding and _error(_highway_on(away)).mean < 0.04)
+
+	# Opening the hand stops it at once, however slowly it moves away.
+	_match(placer, rest)
+	await _play(2.0, func(_t): return rest)
+	open_hand = true
+	for i in 72:
+		_hands(rest, Vector3(0, -0.2, 0.1) * i * DT)
+		await process_frame
+	check("open hand doesn't steer", not follower.holding and _error(_highway_on(rest)).mean < 0.02)
+	open_hand = false
+
 	# Fretting hand lets go and wanders off: the highway must not follow it.
 	_match(placer, rest)
 	await _play(2.0, func(_t): return rest)
@@ -62,7 +88,7 @@ func _initialize() -> void:
 			_hands(rest, Vector3(0, -0.95, 0.3) * speed * i * DT)
 			await process_frame
 		check("hand leaving at %.2f m/s doesn't drag it away" % speed,
-			_error(_highway_on(rest)).mean < 0.03 and follower.status().begins_with("holding"))
+			_error(_highway_on(rest)).mean < 0.03 and not follower.holding)
 		await _play(2.0, func(_t): return rest)
 		check("picks up again when the hand returns", follower.status() == "following"
 			and _error(_highway_on(rest)).mean < 0.02)
@@ -84,10 +110,10 @@ func _initialize() -> void:
 	quit(failures)
 
 
-func _scenario(placer: HighwayPlacer, label: String, motion: Callable) -> void:
-	_match(placer, _guitar(0.0, 0.0, Vector3.ZERO))
+func _scenario(placer: HighwayPlacer, label: String, motion: Callable, pitch := 0.0) -> void:
+	_match(placer, _guitar(0.0, pitch, Vector3.ZERO))
 	var fixed := hw.global_transform
-	await _play(2.0, func(_t): return _guitar(0.0, 0.0, Vector3.ZERO))
+	await _play(2.0, func(_t): return _guitar(0.0, pitch, Vector3.ZERO))
 	var e := await _play(12.0, motion, fixed)
 	_report(label, e)
 	check("%s: better than not following" % label, e.mean < e.fixed_mean * 0.6)
@@ -101,7 +127,11 @@ func _guitar(yaw: float, pitch: float, shift: Vector3) -> Transform3D:
 	return Transform3D(HighwayPlacer.neck_basis(along), bridge - along * SCALE)
 
 
-func _match(placer: HighwayPlacer, g: Transform3D) -> void:
+## Real matching happens with the fretting hand already holding the neck (or not: `held`).
+func _match(placer: HighwayPlacer, g: Transform3D, held := true) -> void:
+	_hands(g, Vector3.ZERO if held else Vector3(0, -0.6, 0.2))
+	for h: XRHand in [follower.fretting, follower.strumming]:
+		h._process(DT)
 	placer.match_neck(g.origin, g * Vector3(SCALE * 0.5, 0, 0), HEAD)
 
 
@@ -150,17 +180,31 @@ func _hands(g: Transform3D, let_go := Vector3.ZERO) -> void:
 	# Fretting hand slides between frets 1 and 9; grip shifts up to ~1 cm as it goes.
 	var x := SCALE * (0.22 + 0.17 * sin(time * 0.9))
 	var grip := Vector3(x, -0.02 + 0.008 * sin(time * 1.9), 0.02 + 0.008 * sin(time * 2.7))
-	_set_hand(l, g * grip + let_go, 0.003)
+	_set_hand(l, g * grip + let_go, 0.003, g.basis)
 	# Strumming hand: 5 cm up and down, twice a second.
 	var strum := Vector3(SCALE * 0.88, 0.05 * sin(time * TAU * 2.0), -0.04)
-	_set_hand(r, g * strum, 0.005)
+	_set_hand(r, g * strum, 0.005, g.basis)
 
 
-func _set_hand(t: XRHandTracker, p: Vector3, jitter: float) -> void:
+## A hand gripping at `p`: knuckles spaced along the neck, fingers curled (or stretched).
+func _set_hand(t: XRHandTracker, p: Vector3, jitter: float, neck: Basis) -> void:
 	t.has_tracking_data = true
 	for j in XRHandTracker.HAND_JOINT_MAX:
+		var at := Vector3.ZERO
+		if j >= XRHandTracker.HAND_JOINT_INDEX_FINGER_METACARPAL:
+			@warning_ignore("integer_division")
+			var finger := (j - XRHandTracker.HAND_JOINT_INDEX_FINGER_METACARPAL) / 5
+			var bone := (j - XRHandTracker.HAND_JOINT_INDEX_FINGER_METACARPAL) % 5      # 1 = knuckle, 4 = tip
+			at.x = finger * 0.02
+			if bone > 1:
+				at += Vector3(0, 0.03, 0) * (bone - 1) if open_hand else \
+					[Vector3(0, 0.0, -0.035), Vector3(0, 0.025, -0.035), Vector3(0, 0.025, -0.01)][bone - 2]
 		var noise := Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * jitter
-		t.set_hand_joint_transform(j, Transform3D(Basis.IDENTITY, p + noise))
+		# Joints of one hand mostly shake together; a little each on their own.
+		var own := Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * 0.0005
+		t.set_hand_joint_transform(j, Transform3D(Basis.IDENTITY, p + neck * at + (noise if j == 0 else _shake) + own))
+		if j == 0:
+			_shake = noise
 		t.set_hand_joint_flags(j, XRHandTracker.HAND_JOINT_FLAG_POSITION_VALID)
 
 

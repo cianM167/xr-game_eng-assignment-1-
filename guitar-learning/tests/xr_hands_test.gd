@@ -20,7 +20,7 @@ func _initialize() -> void:
 	await process_frame
 	var hw: Highway = main.get_node("Highway")
 	var judge: NoteJudge = main.get_node("Highway/Judge")
-	var panel: Node3D = main.get_node("Highway/Panel")
+	var panel: Node3D = main.get_node("Menu/Panel")
 	var lh: XRHand = main.get_node("XROrigin3D/LeftHand")
 	hw.running = false                  # flat mode auto-started it; XR waits for Play
 	hw.set_layout(0.648, 0.05, false)   # undo the flat-mode stretch
@@ -61,7 +61,7 @@ func _initialize() -> void:
 	await _poke(panel.autoplay, 0.01)
 	check("pinching hand can't press", judge.autoplay)
 
-	var songs: Node3D = main.get_node("Highway/SongPanel")
+	var songs: Node3D = main.get_node("Menu/SongPanel")
 	await _poke(songs.buttons[1])
 	check("poke a song loads it", main.get_node("Session").current == 1 and not hw.running)
 
@@ -118,6 +118,7 @@ func _initialize() -> void:
 	var twelfth := nut + along * 0.6287 * 0.5
 	var matcher: NeckMatcher = main.get_node("NeckMatcher")
 	await _poke(panel.match_neck)
+	var menu_at := panel.global_transform
 	check("match starts", matcher.step == NeckMatcher.Step.NUT)
 	await create_timer(1.3).timeout
 	check("finger still at the button isn't the nut", matcher.step == NeckMatcher.Step.NUT)
@@ -136,6 +137,7 @@ func _initialize() -> void:
 	check("notes come from the far side", (-hw.global_basis.z).dot(Vector3.FORWARD) > 0.9)
 	check("low E on top", hw.string_y(0) > hw.string_y(5))
 	var matched_at := hw.global_transform
+	check("menu stays where it was", panel.global_transform.is_equal_approx(menu_at))
 	check("swapped ends rejected", placer.match_neck(twelfth, nut, HEAD) != ""
 		and hw.global_transform.is_equal_approx(matched_at))
 
@@ -219,6 +221,10 @@ func _initialize() -> void:
 		main.camera.look_at(hw.to_global(Vector3(0.25, 0.2, 0)))
 		await create_timer(0.5).timeout
 		root.get_texture().get_image().save_png(args[0])
+
+	main.camera.transform = HEAD.translated(Vector3(1, 0, 0))
+	await create_timer(2.3).timeout
+	check("menu comes along when you move", panel.global_position.distance_to(menu_at.origin + Vector3(1, 0, 0)) < 0.2)
 
 	DirAccess.remove_absolute(placer.save_path)
 	DirAccess.remove_absolute(Settings.path)
